@@ -1,0 +1,20 @@
+{
+  "commands": [
+    {
+      "name": "hello",
+      "words": ["hi"],
+      "chats": ["Example team"],
+      "text": "Hello!",
+      "description": "show a greeting"
+    },
+    {
+      "name": "status",
+      "words": [],
+      "chats": ["Example team"],
+      "program": ["python", "command_status.py"],
+      "timeout": 10,
+      "max_reply": 4000,
+      "description": "show the current status"
+    }
+  ]
+}

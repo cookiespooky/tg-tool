@@ -1,0 +1,48 @@
+# tg-tool intake bot example. Replace @NAME@ and @USER@ before installing.
+# Listens on no port. The token and the certificate — /etc/@NAME@ (read by systemd and the service), the items — /var/lib/@NAME@.
+[Unit]
+Description=tg-tool intake bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+Group=@USER@
+EnvironmentFile=/etc/@NAME@/env
+Environment=DIR=/var/lib/@NAME@ CERT=/etc/@NAME@/owner.crt PYTHONUNBUFFERED=1
+ExecStart=/opt/@NAME@/venv/bin/tg-tool bot-server
+Restart=always
+RestartSec=10
+StateDirectory=@NAME@
+StateDirectoryMode=0700
+UMask=0077
+
+# The service sees nothing but its own folder and can gain nothing beyond its rights.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+MemoryMax=200M
+
+[Install]
+WantedBy=multi-user.target

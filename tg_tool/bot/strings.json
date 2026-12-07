@@ -1,0 +1,10 @@
+{
+  "bot.paired": "Paired. Forward a message or add me to one of your groups.",
+  "bot.help": "Forward a message to save it. /status shows the inbox and groups.",
+  "bot.status": "Waiting: {count}. Groups: {groups}.",
+  "bot.no_groups": "none",
+  "bot.group": "Listening in {title}: {how}.",
+  "bot.group.by_owner": "added by the owner",
+  "bot.group.by_member": "the owner is a member",
+  "bot.group.again": "restored after checking membership"
+}

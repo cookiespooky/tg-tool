@@ -1,0 +1,11 @@
+state: .tg-tool/state
+tg_files: inbox/files
+tg_auto_files: yes
+tg_files_skip: []
+work_chats: []
+bot_dir: .tg-tool/bot
+bot_encryption: none
+bot_send_chats: []
+bot_commands: commands.json
+bot_notes: templates
+bot_files: inbox/files
