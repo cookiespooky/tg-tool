@@ -13,6 +13,7 @@ The page holds what the graph files hold: names, dates and counts of people who 
 profiles when `graph profiles` asked for them, and no message text. Keep it where the graph files are kept — out of git and off shared disks. Its «Hide names» switch
 replaces every name and title with a number on screen; the file itself still contains them.
 """
+import base64
 import json
 import os
 import time
@@ -26,6 +27,16 @@ PAGE = Path(__file__).resolve().parent / "page"
 VENDOR = ("graphology.umd.min.js", "sigma.min.js", "d3-dispatch.min.js", "d3-quadtree.min.js", "d3-timer.min.js",
           "d3-force.min.js")
 SCRIPTS = ("theme.js", "views.js", "canvas.js", "app.js")
+
+
+def photos(g, folder):
+    """The small profile photos `graph photos` fetched, as base64 by person id — inside the file like everything."""
+    out = {}
+    for pid, meta in (g.get("photos") or {}).items():
+        path = Path(folder) / f"{pid}.jpg"
+        if not meta.get("error") and path.is_file():
+            out[pid] = base64.b64encode(path.read_bytes()).decode("ascii")
+    return out
 
 
 def payload(g, links, listed=(), now=None):
@@ -44,7 +55,8 @@ def payload(g, links, listed=(), now=None):
         people.append({
             "id": int(pid), "name": p.get("name") or "", "username": p.get("username"), "bot": bool(p.get("bot")),
             "dialog": {"last": d.get("last"), "last_from_me": bool(d.get("last_from_me"))} if d else None,
-            "common": {"chats": [c.get("title") or "" for c in common.get("chats", [])],
+            "common": {"chats": [{"id": c.get("id"), "title": c.get("title") or "", "members": c.get("members"),
+                                  "kind": c.get("kind")} for c in common.get("chats", [])],
                        "asked_at": common.get("asked_at")} if common else None,
             # Asked with `graph profiles`; None — not asked yet. `facts` came free with other answers.
             "facts": p.get("facts") or None, "profile": g.get("profiles", {}).get(pid)})
@@ -99,6 +111,7 @@ def cmd_page(args):
     graph.need(g, args)
     target = Path(os.path.expanduser(args.out)).resolve() if args.out else graph.DIR / "page.html"
     data = payload(g, links, graph.LISTED)
+    data["photos"] = photos(g, graph.PHOTOS)
     html = render(data)
     dry = cli.dry(args)
     opened = False
@@ -110,7 +123,7 @@ def cmd_page(args):
             except webbrowser.Error:
                 opened = False
     result = {"page": str(target), "people": len(data["people"]), "groups": len(data["chats"]),
-              "assigned_links": len(data["links"]), "bytes": len(html.encode("utf-8")), "opened": opened,
+              "assigned_links": len(data["links"]), "photos": len(data["photos"]), "bytes": len(html.encode("utf-8")), "opened": opened,
               "dry_run": dry}
 
     def summary(d):

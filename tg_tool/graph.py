@@ -16,7 +16,9 @@ What is observed and what is assigned are two layers that never mix:
     tg-tool graph chats [--candidates]             # the listed groups; the groups seen in the dialog list
     tg-tool graph links [--person WHO] [--min N]   # who shares groups with whom, and every assigned link
     tg-tool graph common WHO         # the groups shared with one person: one request, only when asked
+    tg-tool graph common --all [--limit 30]   # the same for everyone whose profile says there are shared groups
     tg-tool graph profiles [--limit 30]   # what each person says about themself: one request per person, in portions
+    tg-tool graph photos [--limit 30]     # the small profile photo of each person: one download per person
     tg-tool graph link WHO WHO --kind "client of" --basis "…" --source "Team room, 2026-12-01"
     tg-tool graph unlink WHO WHO [--kind …]
     tg-tool graph stats              # counts and Telegram cooldowns; no names
@@ -57,7 +59,7 @@ from tg_tool.paths import SETTINGS, STATE, cfg
 
 GRAPH_CMD = os.environ.get("TG_TOOL_GRAPH_COMMAND") or "tg-tool graph"
 DIR = STATE / "graph"
-GRAPH, LINKS = DIR / "graph.json", DIR / "links.json"
+GRAPH, LINKS, PHOTOS = DIR / "graph.json", DIR / "links.json", DIR / "photos"
 LISTED = [str(c).strip() for c in (cfg.get("graph_chats") or cfg.get("work_chats") or []) if str(c).strip()]
 SERVICE = {777000, 42777}    # Telegram's own accounts: never people
 PAGE = 100
@@ -67,7 +69,7 @@ PAGE = 100
 
 def load_graph():
     g = {"version": 1, "owner": None, "people": {}, "chats": {}, "dialogs": {}, "common": {}, "profiles": {},
-         "groups_seen": []}
+         "photos": {}, "groups_seen": []}
     try:
         g.update(json.loads(GRAPH.read_text(encoding="utf-8")))
     except (OSError, ValueError):
@@ -387,13 +389,7 @@ async def profiles(args, g, queue):
     client = account.connect_client()
     await client.connect()
     try:
-        hashes = {uid: _access_hash(uid) for uid in queue}
-        if any(h is None for h in hashes.values()):      # not in the session's cache: the dialog list carries them
-            dlgs = await account.dialogs(client, b, datetime.now(timezone.utc) - timedelta(days=args.days),
-                                         lambda out: False)
-            for d in dlgs:
-                if d.is_user and hashes.get(d.entity.id, 0) is None:
-                    hashes[d.entity.id] = getattr(d.entity, "access_hash", None)
+        hashes, _ = await _hashes(client, b, args, queue)
         for uid in queue:
             ah = hashes[uid]
             if ah is None:                               # older than --days, or gone from the dialog list
@@ -415,7 +411,7 @@ async def profiles(args, g, queue):
     finally:
         await client.disconnect()
         save_graph(g)                                    # what was asked is already paid for
-    result["requests"] = b.report()
+    result.update(requests=b.report(), waits=b.waits)
     return result
 
 
@@ -524,7 +520,134 @@ async def common(args, g, uid):
             user_id=types.InputUser(uid, ah), max_id=0, limit=100)))
     finally:
         await client.disconnect()
-    return [{"id": c.id, "title": getattr(c, "title", None)} for c in r.chats]
+    return [_chat(c) for c in r.chats]
+
+
+def _chat(c):
+    """A group from Telegram's answer, with everything the answer says about it. The id is the one the dialog
+    list uses, so a shared group and a group read by `collect` are recognised as the same."""
+    from telethon import utils
+    flag = lambda name: bool(getattr(c, name, False))
+    date = getattr(c, "date", None)
+    out = {"id": utils.get_peer_id(c), "title": getattr(c, "title", None), "username": getattr(c, "username", None),
+           "members": getattr(c, "participants_count", None),
+           "kind": "supergroup" if flag("megagroup") else "channel" if flag("broadcast") else "group",
+           "since": int(date.timestamp()) if date else None,      # a basic group: created; a supergroup: the owner joined
+           "creator": flag("creator"), "admin": getattr(c, "admin_rights", None) is not None, "forum": flag("forum"),
+           "verified": flag("verified"), "scam": flag("scam") or flag("fake"), "left": flag("left") or flag("deactivated")}
+    return {k: v for k, v in out.items() if v is not None and v is not False}
+
+
+async def _hashes(client, b, args, ids):
+    """Access hashes for these people: from the session's cache, else from the dialog list (one request per 100
+    dialogs, once). Returns {id: hash or None} and the User objects the dialog list carried."""
+    from tg_tool import account
+    hashes, users = {uid: _access_hash(uid) for uid in ids}, {}
+    if any(h is None for h in hashes.values()):
+        dlgs = await account.dialogs(client, b, datetime.now(timezone.utc) - timedelta(days=args.days), lambda out: False)
+        for d in dlgs:
+            if d.is_user and d.entity.id in hashes:
+                users[d.entity.id] = d.entity
+                hashes[d.entity.id] = hashes[d.entity.id] or getattr(d.entity, "access_hash", None)
+    return hashes, users
+
+
+def common_queue(g, limit, again=False):
+    """Who to ask for shared groups: those whose profile says there are some, the most recent conversation first."""
+    ids = [p for p, pr in g["profiles"].items() if pr.get("common_chats_count") and p in g["dialogs"]
+           and (again or p not in g["common"])]
+    ids.sort(key=lambda p: -(g["dialogs"][p].get("last") or 0))
+    return [int(p) for p in (ids[:limit] if limit else ids)]
+
+
+async def common_all(args, g, queue):
+    from telethon import functions, types
+    from telethon.errors import RPCError
+    from tg_tool import account
+    from tg_tool.tg_safe import Budget, Stop
+    b = Budget(max_calls=args.max_calls, max_seconds=args.max_seconds)
+    result = {"asked": 0, "failed": [], "skipped": [], "stopped": None}
+    client = account.connect_client()
+    await client.connect()
+    try:
+        hashes, _ = await _hashes(client, b, args, queue)
+        for uid in queue:
+            if hashes[uid] is None:
+                result["skipped"].append(uid)
+                continue
+            try:
+                r = await b.call(lambda: client(functions.messages.GetCommonChatsRequest(
+                    user_id=types.InputUser(uid, hashes[uid]), max_id=0, limit=100)))
+            except Stop as e:
+                result["stopped"] = str(e)
+                break
+            except RPCError as e:
+                g["common"][str(uid)] = {"chats": [], "error": type(e).__name__, "asked_at": int(time.time())}
+                result["failed"].append(uid)
+                continue
+            g["common"][str(uid)] = {"chats": [_chat(c) for c in r.chats], "asked_at": int(time.time())}
+            result["asked"] += 1
+    finally:
+        await client.disconnect()
+        save_graph(g)
+    result.update(requests=b.report(), waits=b.waits)
+    return result
+
+
+def photo_queue(g, limit, again=False):
+    """Whose photo to fetch: people of direct chats who have one, the most recent conversation first."""
+    ids = [p for p in g["dialogs"] if g["people"].get(p, {}).get("facts", {}).get("has_photo")
+           and not g["people"].get(p, {}).get("bot") and (again or p not in g["photos"])]
+    ids.sort(key=lambda p: -(g["dialogs"][p].get("last") or 0))
+    return [int(p) for p in (ids[:limit] if limit else ids)]
+
+
+async def photos(args, g, queue):
+    """The small square of each profile photo, into graph/photos/<id>.jpg. A download is one request to the
+    data centre that holds the file; the first one to each centre costs a few more for the key exchange."""
+    from telethon.errors import RPCError
+    from tg_tool import account
+    from tg_tool.tg_safe import Budget, Stop
+    b = Budget(max_calls=args.max_calls, max_seconds=args.max_seconds)
+    result = {"fetched": 0, "failed": [], "skipped": [], "stopped": None}
+    client = account.connect_client()
+    await client.connect()
+    try:
+        dlgs = await account.dialogs(client, b, datetime.now(timezone.utc) - timedelta(days=args.days), lambda out: False)
+        users = {d.entity.id: d.entity for d in dlgs if d.is_user}
+        PHOTOS.mkdir(parents=True, exist_ok=True)
+        os.chmod(PHOTOS, 0o700)
+        for uid in queue:
+            u = users.get(uid)
+            if u is None or getattr(u, "photo", None) is None:
+                g["photos"][str(uid)] = {"error": "NoPhoto", "at": int(time.time())}
+                result["skipped"].append(uid)
+                continue
+            try:
+                data = await b.call(lambda: client.download_profile_photo(u, file=bytes, download_big=False))
+            except Stop as e:
+                result["stopped"] = str(e)
+                break
+            except RPCError as e:
+                g["photos"][str(uid)] = {"error": type(e).__name__, "at": int(time.time())}
+                result["failed"].append(uid)
+                continue
+            if not data:
+                g["photos"][str(uid)] = {"error": "Empty", "at": int(time.time())}
+                result["failed"].append(uid)
+                continue
+            target = PHOTOS / f"{uid}.jpg"
+            target.write_bytes(data)
+            os.chmod(target, 0o600)
+            g["photos"][str(uid)] = {"photo_id": getattr(u.photo, "photo_id", None), "bytes": len(data), "at": int(time.time()),
+                                     "video": bool(getattr(u.photo, "has_video", False)),
+                                     "personal": bool(getattr(u.photo, "personal", False))}
+            result["fetched"] += 1
+    finally:
+        await client.disconnect()
+        save_graph(g)
+    result.update(requests=b.report(), waits=b.waits)
+    return result
 
 
 # --- commands -------------------------------------------------------------------
@@ -614,7 +737,40 @@ def cmd_links(args):
     cli.emit(args, {"observed": observed, "observed_total": total, "assigned": assigned}, summary)
 
 
+def _portion(args, what, queue_fn, run, done_key):
+    """A command that asks Telegram about people in portions: the queue, a dry run, the report."""
+    g = load_graph()
+    need(g, args)
+    queue = queue_fn(g, args.limit, args.again)
+    left = len(queue_fn(g, 0, args.again)) - len(queue)
+    if cli.dry(args) or not queue:
+        result = {done_key: 0, "would_ask": len(queue), "failed": [], "skipped": [], "stopped": None, "requests": None,
+                  "waits": 0}
+    else:
+        result = asyncio.run(run(args, g, queue))
+        left += len(queue) - result[done_key] - len(result["failed"]) - len(result["skipped"])
+    result.update(left=left, dry_run=cli.dry(args))
+
+    def summary(d):
+        if d["dry_run"]:
+            return f"Would ask Telegram for {d['would_ask']} {what}, one request each; {d['left']} more after them"
+        out = [f"{what.capitalize()}: {d[done_key]} {done_key}" + (f", {len(d['failed'])} refused" if d["failed"] else "")
+               + (f", {len(d['skipped'])} skipped" if d["skipped"] else "") + f" · {d['left']} left"
+               + (f" · {d['requests']}" if d["requests"] else "")
+               + (f" · Telegram asked to wait {d['waits']} times" if d["waits"] else "")]
+        if d["stopped"]:
+            out.append(f"  stopped: {d['stopped']}")
+        return "\n".join(out)
+    cli.emit(args, result, summary)
+
+
+def cmd_photos(args):
+    _portion(args, "photos", photo_queue, photos, "fetched")
+
+
 def cmd_common(args):
+    if args.all:
+        return _portion(args, "lists of shared groups", common_queue, common_all, "asked")
     g = load_graph()
     need(g, args)
     if len(args.args) != 1:
@@ -706,15 +862,16 @@ def cmd_stats(args):
 
 def build_parser():
     ap = argparse.ArgumentParser(prog=GRAPH_CMD, description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["collect", "people", "chats", "links", "common", "profiles", "link", "unlink", "stats",
-                                       "page"])
+    ap.add_argument("cmd", choices=["collect", "people", "chats", "links", "common", "profiles", "photos", "link", "unlink",
+                                       "stats", "page"])
     ap.add_argument("args", nargs="*", help="common: WHO; link and unlink: WHO WHO")
     ap.add_argument("--days", type=int, default=365, help="collect: how far back to read (default 365)")
     ap.add_argument("--pages", type=int, default=3, help="collect: pages of 100 messages per group in this run (default 3)")
     ap.add_argument("--max-calls", type=int, default=120, help="collect, common, profiles: the request ceiling of the run")
     ap.add_argument("--max-seconds", type=int, default=420, help="collect, common, profiles: the time ceiling of the run")
-    ap.add_argument("--limit", type=int, default=30, help="profiles: how many people to ask in this run (default 30)")
-    ap.add_argument("--again", action="store_true", help="profiles: ask those already asked too")
+    ap.add_argument("--limit", type=int, default=30, help="profiles, photos, common --all: how many people in this run (default 30)")
+    ap.add_argument("--again", action="store_true", help="profiles, photos, common --all: ask those already asked too")
+    ap.add_argument("--all", action="store_true", help="common: everyone whose profile says there are shared groups")
     ap.add_argument("--chat", help="people: only those who wrote in this group")
     ap.add_argument("--min-chats", type=int, default=0, help="people: who wrote in at least N listed groups")
     ap.add_argument("--person", help="links: one person's shared groups and assigned links")
@@ -734,7 +891,7 @@ def build_parser():
 
 def main():
     args = build_parser().parse_intermixed_args()
-    if args.cmd in ("collect", "common", "profiles"):
+    if args.cmd in ("collect", "common", "profiles", "photos"):
         try:
             import telethon  # noqa: F401
         except ImportError:
@@ -743,7 +900,7 @@ def main():
         from tg_tool import graph_page
         return graph_page.cmd_page(args)
     {"collect": cmd_collect, "people": cmd_people, "chats": cmd_chats, "links": cmd_links, "common": cmd_common,
-     "profiles": cmd_profiles, "link": cmd_link, "unlink": lambda a: cmd_link(a, remove=True), "stats": cmd_stats}[args.cmd](args)
+     "profiles": cmd_profiles, "photos": cmd_photos, "link": cmd_link, "unlink": lambda a: cmd_link(a, remove=True), "stats": cmd_stats}[args.cmd](args)
 
 
 if __name__ == "__main__":

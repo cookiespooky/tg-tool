@@ -12,6 +12,8 @@
   const UNCAPPED_MAX_NODES = 1000
   // Someone must have written in at least this many of the shown groups to count as an intersection.
   const MIN_INTERSECTION_BREADTH = 2
+  // A shared group is drawn when at least this many of the shown people are in it.
+  const MIN_SHARED_PEOPLE = 2
 
   const DEFAULTS = {
     maxNodes: 80,
@@ -78,6 +80,19 @@
     }
     for (const p of people.values()) p.chats.sort((a, b) => b.count - a.count)
 
+    // Groups the owner shares with people, as Telegram listed them person by person. A group read by `collect` is
+    // already a chat of the model and is not repeated here. This is membership, not «wrote there».
+    const shared = new Map()
+    for (const p of people.values()) {
+      for (const c of (p.common && p.common.chats) || []) {
+        if (c.id == null || chats.has(c.id)) continue
+        let s = shared.get(c.id)
+        if (!s) shared.set(c.id, (s = { id: c.id, title: c.title || '', members: c.members || null, kind: c.kind || null, people: [] }))
+        s.people.push(p)
+      }
+    }
+    const sharedAlias = new Map([...shared.keys()].sort((a, b) => a - b).map((id, i) => [id, i + 1]))
+
     // Stand-in names for "hide names": numbered in id order, so the same person keeps the same number while the
     // page is open and across rebuilds of it, and the number says nothing about how active they are.
     const personAlias = new Map([...people.keys()].sort((a, b) => a - b).map((id, i) => [id, i + 1]))
@@ -90,6 +105,9 @@
       chatList: [...chats.values()].sort((a, b) => b.people.length - a.people.length),
       personAlias,
       chatAlias,
+      shared,
+      sharedAlias,
+      photos: data.photos || {},
       generated: data.generated || null,
       updated: data.updated || null,
     }
@@ -102,6 +120,10 @@
 
   function chatLabel(model, c, hide) {
     return hide ? `Group ${model.chatAlias.get(c.id)}` : c.title || `id ${c.id}`
+  }
+
+  function sharedLabel(model, s, hide) {
+    return hide ? `Shared group ${model.sharedAlias.get(s.id)}` : s.title || `id ${s.id}`
   }
 
   function visible(p, o) {
@@ -225,6 +247,15 @@
     const nodes = [...selected.map((c) => chatNode(model, c, Infinity, o, { anchor: true })), ...kept]
     const edges = []
     for (const node of kept) for (const anchor of node.anchors) edges.push({ source: anchor, target: node.id, kind: 'presence', weight: node.weight })
+    // A shared group becomes a node once two of the people on the view are in it: one person's group joins nobody.
+    const shown = new Set(kept.map((n) => n.id))
+    for (const s of model.shared.values()) {
+      const inside = s.people.filter((p) => shown.has(`user:${p.id}`))
+      if (inside.length < MIN_SHARED_PEOPLE) continue
+      const id = `shared:${s.id}`
+      nodes.push({ id, kind: 'chat', shared: true, anchor: true, inert: true, weight: Infinity, initials: o.hideNames ? '' : undefined, label: sharedLabel(model, s, o.hideNames) })
+      for (const p of inside) edges.push({ source: id, target: `user:${p.id}`, kind: 'commonGroup', weight: 0 })
+    }
     edges.push(...assignedEdges(model, nodes))
     if (hidden.length > 0 && o.collapseInactive) nodes.push(moreNode('more:home', `+ ${hidden.length} less active`, 'expand'))
     if (directOnly.length > 0 && o.collapseInactive) nodes.push(moreNode('group:direct', `${directOnly.length} from direct chats only`, 'direct'))
@@ -267,10 +298,10 @@
     }
     // A shared group that is not one of the named ones: the page knows its title and nothing else, so the node
     // leads nowhere.
-    const extra = ((p.common && p.common.chats) || []).filter((title) => !titles.has(title))
-    extra.forEach((title, i) => {
+    const extra = ((p.common && p.common.chats) || []).filter((c) => !titles.has(c.title))
+    extra.forEach((c, i) => {
       const id = `common:${p.id}:${i}`
-      nodes.push({ id, kind: 'chat', label: o.hideNames ? `Shared group ${i + 1}` : title, initials: o.hideNames ? '' : undefined, weight: 0, inert: true })
+      nodes.push({ id, kind: 'chat', shared: true, label: o.hideNames ? `Shared group ${i + 1}` : c.title, initials: o.hideNames ? '' : undefined, weight: 0, inert: true })
       edges.push({ source: id, target: centerId, kind: 'commonGroup', weight: 0 })
     })
     const others = new Set()

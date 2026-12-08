@@ -39,6 +39,7 @@ class Budget:
         self.t0 = time.monotonic()
         self.max_seconds = max_seconds
         self.stopped = None
+        self.waits = 0                 # how many times Telegram asked to wait in this run, short or long
 
     def spent(self):
         return time.monotonic() - self.t0
@@ -67,6 +68,7 @@ class Budget:
         try:
             r = await coro_fn()
         except FloodWaitError as ex:
+            self.waits += 1
             if kind == "resolve" or ex.seconds > 600:
                 set_cooldown(ex.seconds, "resolve" if kind == "resolve" else kind)
             if ex.seconds > FLOOD_ABORT:

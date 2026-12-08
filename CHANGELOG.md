@@ -12,6 +12,9 @@
   person, `--limit` people a run — the description, the personal channel, the business address, hours and intro, the
   birthday, the visible phone number, the contact flags, the number of shared groups. `collect` now keeps the account
   facts that come free with the dialog list. The page's table shows them all and its filter searches the profile text.
+- Add `tg-tool graph photos` (the small profile photo of each person, one download each, shown on the nodes and in
+  the card) and `graph common --all` (shared groups for everyone whose profile reports some, with the members count
+  and kind Telegram returns). A group shared with two or more of the shown people is a node on the start view.
 - The page shows everyone by default; collapsing the less active is a switch. Node sizes scale with the zoom.
 - Add `tg-tool graph page`: the graph as one read-only HTML file that opens from the disk with no server, no build
   and no network — the named groups with the people between them, a view and a card for each group and person, a

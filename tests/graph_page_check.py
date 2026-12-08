@@ -57,7 +57,9 @@ G = {"version": 1, "owner": OWNER, "updated": T0 + 900, "groups_seen": [],
                "-30": {"title": "Old room", "messages": 3, "people": {"5": person(1)}}},
      "profiles": {"2": {"about": "Bakes <b>bread</b> to order", "common_chats_count": 2, "asked_at": T0 + 20,
                         "channel": {"id": 900, "title": "Bread daily", "username": "bread_daily", "subscribers": 120}}},
-     "common": {"2": {"chats": [{"id": 77, "title": "Team room"}, {"id": 78, "title": "School friends"}], "asked_at": T0 + 9}}}
+     "common": {"2": {"chats": [{"id": 77, "title": "Team room"}, {"id": 78, "title": "School friends"}], "asked_at": T0 + 9},
+                "6": {"chats": [{"id": 78, "title": "School friends", "members": 14, "kind": "group"},
+                                {"id": 79, "title": "Only Clara"}], "asked_at": T0 + 9}}}
 LINKS = [{"a": 6, "b": 2, "kind": "client of", "basis": "ordered a project", "source": "Team room, 2026-12-01", "by": "assistant", "at": T0},
          {"a": 2, "b": 6, "kind": "mentor of", "basis": None, "source": None, "by": "owner", "at": T0}]
 
@@ -68,7 +70,7 @@ check("everyone from a direct chat, a group or a link — and nobody else; the o
       sorted(by_id) == [2, 3, 4, 5, 6, 7])
 check("a person carries the direct chat as collected and the shared groups by title",
       by_id[2]["dialog"] == {"last": T0 + 500, "last_from_me": True} and by_id[3]["dialog"] is None
-      and by_id[2]["common"] == {"chats": ["Team room", "School friends"], "asked_at": T0 + 9} and by_id[4]["bot"] is True)
+      and [c["title"] for c in by_id[2]["common"]["chats"]] == ["Team room", "School friends"] and by_id[4]["bot"] is True)
 check("a profile that was asked comes over as stored, with the facts that cost nothing; the rest say «not asked»",
       by_id[2]["profile"]["channel"]["title"] == "Bread daily" and by_id[2]["facts"]["contact"] is True
       and by_id[3]["profile"] is None and by_id[3]["facts"] is None)
@@ -82,6 +84,11 @@ check("assigned links come over whole, apart from the observed", len(data["links
 check("no field of the page can hold message text: a person is their own profile and nothing they wrote in a chat",
       set(by_id[2]) == {"id", "name", "username", "bot", "dialog", "common", "facts", "profile"}
       and set(chats[-10]) == {"id", "title", "messages", "read_from", "complete", "read_at", "listed", "people"})
+
+photo_dir = Path(tempfile.mkdtemp(prefix="tg-tool-photos-"))
+(photo_dir / "2.jpg").write_bytes(b"\xff\xd8fake")
+shots = graph_page.photos({"photos": {"2": {"photo_id": 1}, "3": {"error": "NoPhoto"}, "5": {"photo_id": 2}}}, photo_dir)
+check("photos ride inside the file as base64: only those fetched and present on disk", list(shots) == ["2"] and shots["2"] == "/9hmYWtl")
 
 print("One file, nothing from outside")
 html = graph_page.render(data)
@@ -150,12 +157,13 @@ const ids = (nb, kind) => nb.nodes.filter((n) => n.kind === kind).map((n) => n.i
 const edges = (nb, kind) => nb.edges.filter((e) => e.kind === kind).map((e) => e.source + '>' + e.target).sort()
 const out = {}
 const home = V.getNeighborhood({ type: 'home' }, model, {})
-out.home = { center: home.center, layout: home.layout, users: ids(home, 'user'), chats: ids(home, 'chat'), more: ids(home, 'more'),
+out.home = { center: home.center, layout: home.layout, users: ids(home, 'user'), chats: home.nodes.filter((n) => n.kind === 'chat' && !n.shared).map((n) => n.id).sort(), more: ids(home, 'more'),
   presence: edges(home, 'presence').length, assigned: home.edges.filter((e) => e.kind === 'assigned'), labels: home.nodes.map((n) => n.label) }
 out.open = (() => { const nb = V.getNeighborhood({ type: 'home' }, model, { collapseInactive: false }); return { users: ids(nb, 'user'), more: ids(nb, 'more'), presence: edges(nb, 'presence').length } })()
+const hidden = V.getNeighborhood({ type: 'home' }, model, { hideNames: true })
+out.shared = { nodes: home.nodes.filter((n) => n.shared).map((n) => [n.id, n.label, !!n.inert]), edges: edges(home, 'commonGroup'), hidden: hidden.nodes.filter((n) => n.shared).map((n) => n.label) }
 out.bots = ids(V.getNeighborhood({ type: 'home' }, model, { includeBots: true }), 'user')
 out.cross = ids(V.getNeighborhood({ type: 'home' }, model, { onlyIntersections: true }), 'user')
-const hidden = V.getNeighborhood({ type: 'home' }, model, { hideNames: true })
 out.hidden = hidden.nodes.map((n) => [n.label, n.initials])
 const one = V.getNeighborhood({ type: 'home' }, model, { chats: new Set([-20]) })
 out.one = { center: one.center, layout: one.layout, users: ids(one, 'user') }
@@ -192,11 +200,14 @@ console.log(JSON.stringify(out))
               and "1 from direct chats only" in home["labels"])
         check("with collapsing off they stand on the start themselves, joined to nothing",
               v["open"]["more"] == [] and len(v["open"]["users"]) == len(home["users"]) + 1 and v["open"]["presence"] == home["presence"])
+        check("a group shared with two of the shown people is a node joined to both; one person's group and a named group are not",
+              v["shared"]["nodes"] == [["shared:78", "School friends", True]]
+              and v["shared"]["edges"] == ["shared:78>user:2", "shared:78>user:6"] and v["shared"]["hidden"] == ["Shared group 2"])
         check("two links between the same two people are one dashed edge with both kinds",
               len(home["assigned"]) == 1 and home["assigned"][0]["label"] == "client of · mentor of")
         check("«only people who join two or more groups» keeps them and the linked", v["cross"] == ["user:2", "user:5", "user:6"])
         check("hidden names: numbers instead of every name and title, and no initials",
-              all(re.fullmatch(r"(Person|Group) \d+|\d+ from direct chats only", label) and not initials for label, initials in v["hidden"])
+              all(re.fullmatch(r"(Person|Group|Shared group) \d+|\d+ from direct chats only", label) and not initials for label, initials in v["hidden"])
               and v["names"] == [HOSTILE, "Person 2", "Group 3"])
         check("a single group is drawn as its own view", v["one"] == {"center": "chat:-20", "layout": "radial", "users": ["user:2", "user:5", "user:6"]})
         check("a group: who wrote, the most active first; the tail is one node that opens",

@@ -136,7 +136,20 @@
     el('main', {}, [el('section', { class: 'stage' }, [canvasHost, hint, tableHost]), el('aside', { class: 'panel' }, [card, controls])]),
   )
 
-  const canvas = TG.createCanvas(canvasHost, { onNodeClick })
+  // Profile photos, decoded once. A picture identifies a person as a name does, so «Hide names» hides it too.
+  const faces = new Map()
+  for (const [id, b64] of Object.entries(model.photos)) {
+    const image = new Image()
+    image.onload = () => canvas && canvas.sigma.refresh({ skipIndexation: true })
+    image.src = `data:image/jpeg;base64,${b64}`
+    faces.set(`user:${id}`, image)
+  }
+  const faceOf = (nodeId) => {
+    const image = prefs.hideNames ? null : faces.get(nodeId)
+    return image && image.complete && image.naturalWidth ? image : null
+  }
+  let canvas = null
+  canvas = TG.createCanvas(canvasHost, { onNodeClick, imageFor: faceOf })
 
   function setTab(tab) {
     state.tab = tab
@@ -170,6 +183,7 @@
 
   function userCard(p) {
     const parts = [el('h2', { text: personName(p) })]
+    if (!prefs.hideNames && model.photos[p.id]) parts.unshift(el('img', { class: 'avatar', alt: '', src: `data:image/jpeg;base64,${model.photos[p.id]}` }))
     if (!prefs.hideNames) parts.push(el('p', { class: 'muted', text: [p.username ? `@${p.username}` : null, `id ${p.id}`, p.bot ? 'bot' : null].filter(Boolean).join(' · ') }))
     parts.push(heading('Direct chat'))
     parts.push(p.dialog ? row('Last message', `${day(p.dialog.last)} · ${p.dialog.last_from_me ? 'from you' : 'from them'}`) : el('p', { class: 'muted', text: 'None — known only from groups.' }))
@@ -182,7 +196,7 @@
     )
     if (p.common) {
       parts.push(heading('Groups shared with you'))
-      parts.push(list(prefs.hideNames ? [[`${plural(p.common.chats.length, 'group', 'groups')}`]] : p.common.chats.map((t) => [t]), 'None.'))
+      parts.push(list(prefs.hideNames ? [[`${plural(p.common.chats.length, 'group', 'groups')}`]] : p.common.chats.map((c) => [c.title, c.members ? el('span', { class: 'count', text: ` · ${c.members}` }) : null]), 'None.'))
       parts.push(el('p', { class: 'muted', text: `As Telegram answered on ${day(p.common.asked_at)}.` }))
     }
     if (!prefs.hideNames) {
@@ -283,6 +297,7 @@
         el('li', {}, [dot(C.chat), 'A group']),
         el('li', {}, [dot(C.more), 'Collapsed — click to open']),
         el('li', {}, [line('solid'), 'Wrote in the group — observed']),
+        el('li', {}, [line('faint'), 'Is in a group you share — as Telegram listed']),
         el('li', {}, [line('dashed'), 'A link somebody assigned']),
       ]),
     )
@@ -418,6 +433,8 @@
       hideNames: prefs.hideNames,
     })
     state.layoutMode = V.layoutModeFor(neighborhood, state.layoutMode)
+    // A photo takes the place of the initials.
+    if (!prefs.hideNames) for (const node of neighborhood.nodes) if (faces.has(node.id)) node.initials = ''
     canvas.update(neighborhood, state.layoutMode)
 
     const onGraph = state.tab === 'graph'

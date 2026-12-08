@@ -1,7 +1,7 @@
 // The graph canvas: one persistent Graphology + Sigma pair with a d3-force simulation under it. A view is diffed
 // into it, never rebuilt — that is what lets a node that survives a navigation keep its place.
 //
-// TG.createCanvas(container, { onNodeClick }) → { update(neighborhood, layoutMode), destroy() }
+// TG.createCanvas(container, { onNodeClick, imageFor }) → { update(neighborhood, layoutMode), destroy() }
 //
 // Carried over from the author's desktop graph client (a React component there, a plain function here), with what
 // only a live client needs — photos, unread marks, multi-selection — left behind.
@@ -205,14 +205,16 @@
       const anchorNodes = regular.filter((n) => n.anchor)
       anchorNodes.forEach((node, i) => {
         const angle = (i * 2 * Math.PI) / Math.max(anchorNodes.length, 1) - Math.PI / 2
-        anchors.set(node.id, { x: 0.4 * scale * Math.cos(angle), y: 0.4 * scale * Math.sin(angle) })
+        // A few groups stand close; many need a ring wide enough for the people between them.
+        const ring = scale * Math.max(0.4, 0.09 * anchorNodes.length)
+        anchors.set(node.id, { x: ring * Math.cos(angle), y: ring * Math.sin(angle) })
       })
       // Each person rests at the centroid of the groups they actually wrote in — so the resting place itself says
       // which combination of groups a person joins. Someone in none of them (here through an assigned link only)
       // rests in the middle.
       const connected = new Map()
       for (const edge of neighborhood.edges) {
-        if (edge.kind !== 'presence') continue
+        if (edge.kind !== 'presence' && edge.kind !== 'commonGroup') continue
         const list = connected.get(edge.target) || []
         list.push(edge.source)
         connected.set(edge.target, list)
@@ -410,6 +412,50 @@
       }
     }
     sigma.on('afterRender', drawAssigned)
+
+    // ---- faces: profile photos over the nodes ---------------------------------------------------------------------
+
+    // Sigma paints a node as a flat disc in WebGL. A photo is drawn here instead, on a plain canvas between
+    // Sigma's node layer and its label layer, clipped to the same circle and repainted after each render — no
+    // texture atlas and no extra library. The disc underneath stays: it is what the pointer hits, and what shows
+    // until the picture has decoded.
+    const faces = document.createElement('canvas')
+    faces.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'
+    container.insertBefore(faces, sigma.getCanvases().labels)
+    const facesContext = faces.getContext('2d')
+
+    function drawFaces() {
+      const ratio = root.devicePixelRatio || 1
+      const width = container.clientWidth
+      const height = container.clientHeight
+      if (faces.width !== Math.round(width * ratio) || faces.height !== Math.round(height * ratio)) {
+        faces.width = Math.round(width * ratio)
+        faces.height = Math.round(height * ratio)
+      }
+      const ctx = facesContext
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+      ctx.clearRect(0, 0, width, height)
+      if (!callbacks.imageFor) return
+      graph.forEachNode((id, attrs) => {
+        const image = callbacks.imageFor(id)
+        if (!image) return
+        const fade = nodeFade.get(id)
+        const radius = sigma.scaleSize(attrs.size * (fade === undefined ? 1 : fade))
+        if (radius < 2.5) return // a dot: the colour says as much as four pixels of a face
+        const p = sigma.graphToViewport(attrs)
+        if (p.x < -radius || p.y < -radius || p.x > width + radius || p.y > height + radius) return
+        const dimmed = hoverFade > 0 && hoverNode && id !== hoverNode && !hoverNeighbors.has(id)
+        ctx.globalAlpha = dimmed ? 1 - 0.8 * hoverFade : 1
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, radius, 0, 2 * Math.PI)
+        ctx.clip()
+        ctx.drawImage(image, p.x - radius, p.y - radius, radius * 2, radius * 2)
+        ctx.restore()
+      })
+      ctx.globalAlpha = 1
+    }
+    sigma.on('afterRender', drawFaces)
 
     // ---- animation: one driver for every fade ----------------------------------------------------------------------
 
