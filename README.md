@@ -3,7 +3,9 @@
 `tg-tool` gives an AI assistant two narrow Telegram inputs without giving the model control of the owner's account:
 
 - `tg-tool bot` receives forwards and messages from selected groups through an intake bot;
-- `tg-tool account` reads new messages from a personal account without marking them read or sending anything.
+- `tg-tool account` reads new messages from a personal account without marking them read or sending anything;
+- `tg-tool graph` builds the owner's circle from direct chats and the groups they name: who wrote where and when,
+  with no message text stored.
 
 The intake bot can run locally or on a server. Server inbox items are encrypted with the owner's certificate before touching disk. Personal-account requests share a cooldown file with other tools through `TG_STATE`.
 
@@ -48,6 +50,10 @@ tg-tool bot send "Allowed group" "text" --dry-run
 tg-tool account --list --json --dry-run
 tg-tool account --json --dry-run
 tg-tool account seen --dry-run --json
+tg-tool graph collect --dry-run
+tg-tool graph people --json
+tg-tool graph links --person "@someone" --json
+tg-tool graph stats
 ```
 
 Bot commands are defined in `commands.json`. A reply is either fixed `text` or a `program` argument list. A relative
@@ -80,6 +86,30 @@ Server deployment examples are `examples/deploy-bot.sh` and `schedulers/tg-tool-
 the public owner certificate and a `STRINGS` JSON file, never the private key. Command schedulers are included for
 macOS and Windows; the Windows one (`schedulers/windows-answer.ps1`) has not been run on a real machine yet.
 
+## Graph
+
+`tg-tool graph collect` reads the dialog list — every direct chat is already there, its history is not read — and
+the history of the groups named in `graph_chats`, a few pages of 100 messages per run. Each group keeps the range
+it has read: the next run takes what is new, then goes deeper. Nothing is guessed: a group that is not named is not
+read, and communities are out of scope. People's names come with the same answers, so a first run over ten groups
+costs a few dozen requests through the same budget as `tg-tool account`.
+
+The graph keeps two layers apart:
+
+- **observed** — what Telegram returned: a direct chat and when it was last active; that a person *wrote* in a group,
+  how many times, first and last. Telegram shows an ordinary member the history, not the member list, so «wrote in
+  the chat» is the claim, never «is a member». `graph common WHO` adds the groups shared with one person: one
+  request, only when asked.
+- **assigned** — what the owner or their assistant decided by the owner's own principles:
+  `graph link WHO WHO --kind "client of" --basis "…" --source "Team room, 2026-12-01" --by assistant`. The source
+  is a pointer to a chat and a date, not a quote; `graph unlink` removes a link.
+
+`graph people`, `graph chats`, `graph links` and `graph stats` are tables read offline, with `--json` for the
+assistant. No message text is stored anywhere: an assistant that needs the words reads the chat with
+`tg-tool account --chat … --back N` and records only its conclusion. The files (`graph/graph.json`,
+`graph/links.json` in the state folder) hold the names of people who did not ask to be there — keep them out of git
+and off shared disks.
+
 ## Settings
 
 `tg-tool.yaml` in the storage folder is a flat list of `key: value` lines; a list is `[one, two]`, a comment starts
@@ -101,6 +131,7 @@ with ` #`. Relative paths count from the storage folder. Every key is optional.
 | `tg_auto_files` | `no` stops the account reader from saving attachments by itself |
 | `tg_files_skip` | chats whose attachments are never saved automatically |
 | `work_chats` | groups (by part of the title) whose attachments the account reader saves automatically |
+| `graph_chats` | groups whose history `graph collect` reads, by exact title; without it `work_chats` is used; empty — direct chats only |
 | `tg_channel` | the owner's channel whose direct messages are read together with direct chats |
 
 `~/.config/tg-tool/telegram.env` holds the personal account's settings, one `KEY=value` per line, never in git:

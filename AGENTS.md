@@ -7,4 +7,7 @@
 - A server bot requires encryption. Plaintext mode is only for a bot running locally on the owner's computer.
 - Code, CLI output, and documentation are English. Keep names, chats, hosts, tokens, and personal paths out of the repository.
 - Private-data checks use this project's own `~/.config/tg-tool/private-words` and `name-vaults` files.
-- Do not add the acquaintance graph or chat search in this release.
+- The graph reads only direct chats and the groups named in `graph_chats`: never a community, never a member list,
+  never a name lookup. It stores no message text. What Telegram returned (observed) and what the owner or an
+  assistant decided (assigned links) live in separate files and are never merged.
+- Do not add chat search.

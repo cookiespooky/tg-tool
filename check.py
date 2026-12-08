@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 if not compileall.compile_dir(ROOT / "tg_tool", quiet=1) or not compileall.compile_dir(ROOT / "tests", quiet=1):
     raise SystemExit(1)
-for check in ("account_check.py", "notes_check.py", "bot_check.py", "bot_end_to_end_check.py"):
+for check in ("account_check.py", "notes_check.py", "bot_check.py", "bot_end_to_end_check.py", "graph_check.py"):
     result = subprocess.run([sys.executable, str(ROOT / "tests" / check)])
     if result.returncode:
         raise SystemExit(result.returncode)

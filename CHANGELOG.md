@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add `tg-tool graph`: the owner's circle from direct chats and the groups named in `graph_chats` — who wrote where,
+  how often and when, read in small resumable portions, with no message text stored. Tables for the assistant
+  (`people`, `chats`, `links`, `stats`), shared groups with one person on request (`common`), and links assigned by
+  the owner or their assistant (`link`, `unlink`) kept apart from what Telegram returned.
+
 ## 0.1.0
 
 - Make configurable bot commands reliable: owner identity reaches programs, built-in help is chat-aware, all
