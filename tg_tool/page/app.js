@@ -15,9 +15,9 @@
   const PREFS_KEY = 'tg-tool.graph.page'
   function loadPrefs() {
     try {
-      return Object.assign({ hideNames: false, includeBots: false, onlyIntersections: false, collapse: false }, JSON.parse(root.localStorage.getItem(PREFS_KEY) || '{}'))
+      return Object.assign({ hideNames: false, includeBots: false, onlyIntersections: false, collapse: false, largeShared: false }, JSON.parse(root.localStorage.getItem(PREFS_KEY) || '{}'))
     } catch (e) {
-      return { hideNames: false, includeBots: false, onlyIntersections: false, collapse: false }
+      return { hideNames: false, includeBots: false, onlyIntersections: false, collapse: false, largeShared: false }
     }
   }
   function savePrefs() {
@@ -284,6 +284,7 @@
       parts.push(check('Only people who join two or more groups', prefs.onlyIntersections, (v) => setPref('onlyIntersections', v)))
     }
     parts.push(check('Show bots', prefs.includeBots, (v) => setPref('includeBots', v)))
+    if (model.shared.size > 0) parts.push(check(`Shared groups over ${V.DEFAULTS.maxSharedMembers} members too`, prefs.largeShared, (v) => setPref('largeShared', v)))
     parts.push(check('Collapse the less active into one node', prefs.collapse, (v) => setPref('collapse', v)))
     if (model.chatList.length > 0) {
       parts.push(heading('Groups on the start view'))
@@ -429,6 +430,7 @@
       includeBots: prefs.includeBots,
       onlyIntersections: prefs.onlyIntersections,
       collapseInactive: prefs.collapse && !state.expanded,
+      maxSharedMembers: prefs.largeShared ? null : V.DEFAULTS.maxSharedMembers,
       chats: state.chats,
       hideNames: prefs.hideNames,
     })

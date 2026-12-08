@@ -26,6 +26,9 @@
     // Home only: ids of the groups to show; null means every group.
     chats: null,
     hideNames: false,
+    // Home only: a shared group with more members than this is a community, not a circle — everyone would be
+    // joined through it. null shows them all.
+    maxSharedMembers: 200,
   }
 
   // --- the model: the page's data with its cross-references resolved ------------------------------------------
@@ -252,6 +255,7 @@
     for (const s of model.shared.values()) {
       const inside = s.people.filter((p) => shown.has(`user:${p.id}`))
       if (inside.length < MIN_SHARED_PEOPLE) continue
+      if (o.maxSharedMembers && s.members > o.maxSharedMembers) continue
       const id = `shared:${s.id}`
       nodes.push({ id, kind: 'chat', shared: true, anchor: true, inert: true, weight: Infinity, initials: o.hideNames ? '' : undefined, label: sharedLabel(model, s, o.hideNames) })
       for (const p of inside) edges.push({ source: id, target: `user:${p.id}`, kind: 'commonGroup', weight: 0 })
