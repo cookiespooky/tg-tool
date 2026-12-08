@@ -15,9 +15,9 @@
   const PREFS_KEY = 'tg-tool.graph.page'
   function loadPrefs() {
     try {
-      return Object.assign({ hideNames: false, includeBots: false, onlyIntersections: false }, JSON.parse(root.localStorage.getItem(PREFS_KEY) || '{}'))
+      return Object.assign({ hideNames: false, includeBots: false, onlyIntersections: false, collapse: false }, JSON.parse(root.localStorage.getItem(PREFS_KEY) || '{}'))
     } catch (e) {
-      return { hideNames: false, includeBots: false, onlyIntersections: false }
+      return { hideNames: false, includeBots: false, onlyIntersections: false, collapse: false }
     }
   }
   function savePrefs() {
@@ -262,6 +262,7 @@
       parts.push(check('Only people who join two or more groups', prefs.onlyIntersections, (v) => setPref('onlyIntersections', v)))
     }
     parts.push(check('Show bots', prefs.includeBots, (v) => setPref('includeBots', v)))
+    parts.push(check('Collapse the less active into one node', prefs.collapse, (v) => setPref('collapse', v)))
     if (model.chatList.length > 0) {
       parts.push(heading('Groups on the start view'))
       parts.push(el('div', { class: 'checks' }, model.chatList.map((c) => check(`${chatName(c)} · ${c.people.length}`, !state.chats || state.chats.has(c.id), (v) => toggleChat(c.id, v)))))
@@ -349,7 +350,7 @@
     const neighborhood = V.getNeighborhood(center, model, {
       includeBots: prefs.includeBots,
       onlyIntersections: prefs.onlyIntersections,
-      collapseInactive: !state.expanded,
+      collapseInactive: prefs.collapse && !state.expanded,
       chats: state.chats,
       hideNames: prefs.hideNames,
     })
@@ -359,7 +360,7 @@
     const onGraph = state.tab === 'graph'
     title.textContent = onGraph ? V.describeCenter(center, model, prefs.hideNames) : 'People'
     document.title = `${prefs.hideNames ? 'Circle' : title.textContent} — tg-tool graph`
-    backButton.disabled = onGraph && !state.expanded && state.trail.length < 2
+    backButton.disabled = onGraph && !(prefs.collapse && state.expanded) && state.trail.length < 2
     tabGraph.setAttribute('aria-pressed', String(onGraph))
     tabPeople.setAttribute('aria-pressed', String(!onGraph))
     hideSwitch.checked = prefs.hideNames
@@ -368,7 +369,7 @@
     tableHost.hidden = onGraph
 
     const people = neighborhood.nodes.filter((n) => n.kind === 'user').length
-    const hidden = state.expanded ? 0 : neighborhood.meta.hiddenCount
+    const hidden = prefs.collapse && !state.expanded ? neighborhood.meta.hiddenCount : 0
     hint.textContent = neighborhood.nodes.length === 0 ? 'Nothing to show with these switches.' : `${plural(people, 'person', 'people')} shown` + (hidden ? ` · ${hidden} more behind «+ ${hidden}»` : '')
 
     renderCard(neighborhood)

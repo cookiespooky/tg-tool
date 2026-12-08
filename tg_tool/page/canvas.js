@@ -191,6 +191,8 @@
   }
 
   const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
+  // Layout area given to each node that nothing joins, in the ring around a comparison.
+  const LOOSE_NODE_AREA = 14000
 
   // The target that the anchoring forces pull each node toward. Recomputed from the view on every update and never
   // stored: an anchor is a moving target, not something a node owns.
@@ -215,8 +217,17 @@
         list.push(edge.source)
         connected.set(edge.target, list)
       }
+      // Joined to nothing at all: a ring of its own around the groups, the heaviest nearest, at an even density —
+      // in the middle they would bury the people the view is about.
+      const joined = new Set()
+      for (const edge of neighborhood.edges) joined.add(edge.source).add(edge.target)
+      const loose = regular.filter((n) => !n.anchor && !joined.has(n.id)).sort((a, b) => b.weight - a.weight)
+      loose.forEach((node, i) => {
+        const r = Math.sqrt((1.6 * scale) ** 2 + (i * LOOSE_NODE_AREA) / Math.PI)
+        anchors.set(node.id, { x: r * Math.cos(i * GOLDEN_ANGLE), y: r * Math.sin(i * GOLDEN_ANGLE) })
+      })
       for (const node of regular) {
-        if (node.anchor) continue
+        if (node.anchor || anchors.has(node.id)) continue
         const points = (connected.get(node.id) || []).map((id) => anchors.get(id)).filter(Boolean)
         if (points.length === 0) anchors.set(node.id, { x: 0, y: 0 })
         else anchors.set(node.id, { x: points.reduce((s, p) => s + p.x, 0) / points.length, y: points.reduce((s, p) => s + p.y, 0) / points.length })

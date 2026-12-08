@@ -182,7 +182,7 @@
 
   // The start: the named groups as anchors and the people who wrote in them, each resting between the groups they
   // join. People with an assigned link are here whether or not a group shows them. Everyone known only from a
-  // direct chat is one collapsed node — on this view they would be a crowd joined to nothing.
+  // direct chat stands around them joined to nothing — or, when the view collapses, is one node.
   function buildHome(model, o) {
     const selected = model.chatList.filter((c) => !o.chats || o.chats.has(c.id))
     const seen = new Map()
@@ -214,6 +214,9 @@
     // Nothing but direct chats collected yet: the collapsed node would be the whole screen, so open it.
     if (selected.length === 0 && candidates.length === 0) return buildDirect(model, o)
 
+    // Below every group member in the size ranking, the most recent conversation first.
+    if (!o.collapseInactive) for (const p of directOnly) candidates.push(userNode(model, p, (p.dialog.last || 0) / 1e6, o, { anchors: [] }))
+
     const { kept, hidden } = split(candidates, o)
     // A single group has nothing to be compared with: it is drawn as its own view, people around it.
     const single = selected.length === 1
@@ -222,7 +225,7 @@
     for (const node of kept) for (const anchor of node.anchors) edges.push({ source: anchor, target: node.id, kind: 'presence', weight: node.weight })
     edges.push(...assignedEdges(model, nodes))
     if (hidden.length > 0 && o.collapseInactive) nodes.push(moreNode('more:home', `+ ${hidden.length} less active`, 'expand'))
-    if (directOnly.length > 0) nodes.push(moreNode('group:direct', `${directOnly.length} from direct chats only`, 'direct'))
+    if (directOnly.length > 0 && o.collapseInactive) nodes.push(moreNode('group:direct', `${directOnly.length} from direct chats only`, 'direct'))
 
     return {
       center: single ? `chat:${selected[0].id}` : 'home',

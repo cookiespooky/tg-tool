@@ -145,6 +145,7 @@ const out = {}
 const home = V.getNeighborhood({ type: 'home' }, model, {})
 out.home = { center: home.center, layout: home.layout, users: ids(home, 'user'), chats: ids(home, 'chat'), more: ids(home, 'more'),
   presence: edges(home, 'presence').length, assigned: home.edges.filter((e) => e.kind === 'assigned'), labels: home.nodes.map((n) => n.label) }
+out.open = (() => { const nb = V.getNeighborhood({ type: 'home' }, model, { collapseInactive: false }); return { users: ids(nb, 'user'), more: ids(nb, 'more'), presence: edges(nb, 'presence').length } })()
 out.bots = ids(V.getNeighborhood({ type: 'home' }, model, { includeBots: true }), 'user')
 out.cross = ids(V.getNeighborhood({ type: 'home' }, model, { onlyIntersections: true }), 'user')
 const hidden = V.getNeighborhood({ type: 'home' }, model, { hideNames: true })
@@ -182,6 +183,8 @@ console.log(JSON.stringify(out))
               home["users"] == ["user:2", "user:3", "user:5", "user:6"] and "user:4" in v["bots"])
         check("people known only from a direct chat are one collapsed node", home["more"] == ["group:direct"]
               and "1 from direct chats only" in home["labels"])
+        check("with collapsing off they stand on the start themselves, joined to nothing",
+              v["open"]["more"] == [] and len(v["open"]["users"]) == len(home["users"]) + 1 and v["open"]["presence"] == home["presence"])
         check("two links between the same two people are one dashed edge with both kinds",
               len(home["assigned"]) == 1 and home["assigned"][0]["label"] == "client of · mentor of")
         check("«only people who join two or more groups» keeps them and the linked", v["cross"] == ["user:2", "user:5", "user:6"])
