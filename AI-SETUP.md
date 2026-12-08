@@ -4,7 +4,7 @@ Guide the owner one step at a time and wait after each step. Use their preferred
 
 ## 1. Install and create storage
 
-Check that Python is 3.10 or newer, create a virtual environment, install the package, activate that environment as
+Check that Python is 3.10 or newer, create a virtual environment, install the package (`pip install -e ".[account]"`; without `[account]` if only the bot is needed), activate that environment as
 shown literally in README, and copy `examples/` to a private storage folder. Run `tg-tool bot status` there. Keep
 `tg-tool.yaml`, templates, and command programs in that folder; keep secrets in `~/.config/tg-tool/`.
 

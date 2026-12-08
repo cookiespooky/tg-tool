@@ -12,8 +12,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-V = Path(tempfile.mkdtemp(prefix="lifeos-tg-check-"))
-(V / "lifeos.yaml").write_text("owner: Check\nwork_chats: [Team room]\ntg_files_skip: [Family]\n", encoding="utf-8", newline='\n')
+V = Path(tempfile.mkdtemp(prefix="tg-tool-account-check-"))
+(V / "tg-tool.yaml").write_text("owner: Check\nwork_chats: [Team room]\ntg_files_skip: [Family]\n", encoding="utf-8", newline='\n')
 os.environ["TG_TOOL_ROOT"] = str(V)
 os.environ["TG_TOOL_CONF"] = str(V / "conf")
 os.environ["TG_TOOL_CONFIG_JSON"] = '{"owner":"Check","work_chats":["Team room"],"tg_files_skip":["Family"]}'

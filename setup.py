@@ -1,13 +1,30 @@
+from pathlib import Path
+
 from setuptools import find_packages, setup
 
 setup(
     name="tg-tool",
     version="0.1.0",
     description="Safe Telegram intake bot and read-only personal account tool",
-    packages=find_packages(),
+    long_description=Path(__file__).with_name("README.md").read_text(encoding="utf-8"),
+    long_description_content_type="text/markdown",
+    author="Anton Lozhkin",
+    license="MIT",
+    url="https://github.com/cookiespooky/tg-tool",
+    classifiers=[
+        "License :: OSI Approved :: MIT License",
+        "Programming Language :: Python :: 3",
+        "Operating System :: OS Independent",
+    ],
+    packages=find_packages(include=["tg_tool", "tg_tool.*"]),
     package_data={"tg_tool.bot": ["strings.json"]},
     include_package_data=True,
     python_requires=">=3.10",
-    install_requires=["telethon>=1.36,<2"],
+    # The intake bot and its client use the standard library only; a server needs nothing else.
+    install_requires=[],
+    extras_require={
+        "account": ["telethon>=1.36,<2"],
+        "proxy": ["telethon>=1.36,<2", "python-socks[asyncio]"],
+    },
     entry_points={"console_scripts": ["tg-tool=tg_tool.__main__:main"]},
 )

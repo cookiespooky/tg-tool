@@ -3,11 +3,28 @@
 import sys
 
 
+USAGE = """usage: tg-tool {account|bot|bot-server} ...
+
+  bot          the intake bot's items: pull, seen, status, say, send, answer, keys
+  account      new messages of the personal account, read-only: login, seen, files
+  bot-server   run the intake bot itself (settings are environment variables)
+
+`tg-tool <area> --help` lists an area's commands. `bot` and `account` run in a storage folder — one with
+tg-tool.yaml in it or above it, or named by TG_TOOL_ROOT. Setup: README.md and AI-SETUP.md."""
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] in {"-h", "--help"}:
+        print(USAGE)
+        return 0
     if len(sys.argv) < 2 or sys.argv[1] not in {"account", "bot", "bot-server"}:
-        print("usage: tg-tool {account|bot|bot-server} ...", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
     area = sys.argv.pop(1)
+    if area == "bot-server" and {"-h", "--help"} & set(sys.argv[1:]):
+        from tg_tool.bot import server
+        print(server.__doc__)
+        return 0
     if area == "account":
         from tg_tool.account import main as run
     elif area == "bot":

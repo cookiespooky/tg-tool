@@ -20,7 +20,7 @@ import sys
 OK = 0
 FAILED = 1        # the action ran and did not succeed (network, missing file, bad data)
 USAGE = 2         # wrong arguments; the hint says what to pass
-REFUSED = 3       # a guard refused: would write outside the vault, send without the flag, overwrite
+REFUSED = 3       # a guard refused: would write outside the storage, send without the flag, overwrite
 
 
 def add_common(parser, writes=False):

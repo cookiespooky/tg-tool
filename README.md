@@ -13,7 +13,7 @@ Requires Python 3.10 or newer.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e .
+.venv/bin/pip install -e ".[account]"
 source .venv/bin/activate
 cp -R examples my-telegram
 cd my-telegram
@@ -24,14 +24,19 @@ On Windows, from the repository root:
 
 ```powershell
 py -3.10 -m venv .venv
-.venv\Scripts\python -m pip install -e .
+.venv\Scripts\python -m pip install -e ".[account]"
 .venv\Scripts\Activate.ps1
 Copy-Item -Recurse examples my-telegram
 Set-Location my-telegram
 tg-tool bot status
 ```
 
-Settings live in `tg-tool.yaml`; state defaults to `.tg-tool/state`; secrets live outside it in `~/.config/tg-tool/`. Start with [AI-SETUP.md](AI-SETUP.md).
+The intake bot and its client use only the standard library; `[account]` adds Telethon for the personal-account
+reader (`[proxy]` adds `python-socks` as well). A server that runs only the bot installs the package without extras.
+`tg-tool --help` and `tg-tool <area> --help` work in any folder; every other command runs in a storage folder.
+
+Settings live in `tg-tool.yaml` ([Settings](#settings)); state defaults to `.tg-tool/state`; secrets live outside the
+storage in `~/.config/tg-tool/`. Start with [AI-SETUP.md](AI-SETUP.md).
 
 ## Commands
 
@@ -69,7 +74,46 @@ becomes the owner. The code stays in that log (on a server, the systemd journal)
 after the first start. Start once with `PAIR=new` to unpair and issue another code.
 Server deployment examples are `examples/deploy-bot.sh` and `schedulers/tg-tool-bot.service`; the deployment needs
 the public owner certificate and a `STRINGS` JSON file, never the private key. Command schedulers are included for
-macOS and Windows.
+macOS and Windows; the Windows one (`schedulers/windows-answer.ps1`) has not been run on a real machine yet.
+
+## Settings
+
+`tg-tool.yaml` in the storage folder is a flat list of `key: value` lines; a list is `[one, two]`, a comment starts
+with ` #`. Relative paths count from the storage folder. Every key is optional.
+
+| key | meaning |
+| --- | --- |
+| `state` | folder for marks, pulled items and logs; default `.tg-tool/state` |
+| `bot_dir` | the bot's state folder: a local path without `bot_host`, a server path with it (default `/var/lib/<bot_name>`) |
+| `bot_host` | `user@server` reached by SSH; without it the bot is local |
+| `bot_key` | SSH key for `bot_host` |
+| `bot_name` | the service, user and folders on the server; default `tg-tool-bot` |
+| `bot_encryption` | `none` for a local bot started with `ALLOW_PLAINTEXT=1`; otherwise items are decrypted with the owner's key |
+| `bot_send_chats` | group titles `bot send` may write to; empty — nowhere |
+| `bot_commands` | JSON file with the commands `bot answer` replies to |
+| `bot_notes` | folder of note templates; with it plain `bot pull` writes notes, without it returns items as JSON |
+| `bot_files` | where files from the bot's items go when notes are written; default `tg_files`, then `inbox/files` |
+| `tg_files` | where the account reader saves attachments; default `inbox/files` |
+| `tg_auto_files` | `no` stops the account reader from saving attachments by itself |
+| `tg_files_skip` | chats whose attachments are never saved automatically |
+| `work_chats` | groups (by part of the title) whose attachments the account reader saves automatically |
+| `tg_channel` | the owner's channel whose direct messages are read together with direct chats |
+
+`~/.config/tg-tool/telegram.env` holds the personal account's settings, one `KEY=value` per line, never in git:
+
+| key | meaning |
+| --- | --- |
+| `API_ID`, `API_HASH` | from my.telegram.org → API development tools; every installation has its own |
+| `PHONE` | the account's number; used only by `account login` |
+| `SESSION` | a ready `.session` file; default `~/.config/tg-tool/telegram.session` |
+| `TG_STATE` | the cooldown file shared with any other software that uses the same account |
+| `INCLUDE` | another file of the same kind to take missing keys from |
+| `PROXY` | `http://host:port` or `socks5://[user:pass@]host:port` where Telegram is blocked; needs `[proxy]` |
+
+The owner's key pair lives in `~/.config/tg-tool/bot/` (`tg-tool bot keys`). Environment variables move the defaults:
+`TG_TOOL_ROOT` (the storage folder), `TG_TOOL_CONF` (the secrets folder), `TG_TOOL_STATE` (the state folder). The bot
+itself takes only environment variables — `TOKEN`, `DIR`, `CERT`, `STRINGS`, `ALLOW_PLAINTEXT`, `PAIR`; `tg-tool
+bot-server --help` describes them.
 
 ## Safety
 

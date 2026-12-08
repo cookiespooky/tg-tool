@@ -24,7 +24,7 @@ Settings — ~/.config/tg-tool/telegram.env (never in git):
     PROXY=...         # optional: http://host:port or socks5://[user:pass@]host:port where Telegram is blocked;
                       # needs python-socks. If the proxy does not answer, connects directly
 
-Marks: tg_marks.json in the vault state folder (`state:` in tg-tool.yaml, default .tg-tool/state), written only by
+Marks: tg_marks.json in the storage state folder (`state:` in tg-tool.yaml, default .tg-tool/state), written only by
 this script, never in git. Per dialog — the id of the last message seen. A run puts what it showed into `pending`;
 `seen` moves it into the marks: marks move only after the messages were handled, so a failed run loses nothing. A
 dialog without a mark shows the last FIRST_DAYS days; nothing older than MAX_DAYS is listed. Message texts are
@@ -54,7 +54,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from tg_tool.paths import CONF, STATE, VAULT, cfg, env_file, path  # noqa: E402
+from tg_tool.paths import CONF, STATE, ROOT, cfg, env_file, path  # noqa: E402
 from tg_tool import cli, tg_safe  # noqa: E402
 from tg_tool.tg_safe import Budget, Stop  # noqa: E402
 
@@ -103,7 +103,7 @@ def proxy():
     try:
         import python_socks  # noqa: F401 — Telethon reaches the proxy through it
     except ImportError:
-        sys.exit("PROXY needs the python-socks package: pip install 'python-socks[asyncio]' (it is in requirements.txt)")
+        sys.exit("PROXY needs the python-socks package: pip install 'tg-tool[proxy]' or 'python-socks[asyncio]'")
     try:                                     # proxy is off (for example, a VPN is on instead) — go direct
         socket.create_connection((u.hostname, u.port), timeout=2).close()
     except OSError:
@@ -275,7 +275,7 @@ async def save_media(client, b, m, dest, limit=FILE_MAX, dry=False):
 
 def shown_path(out):
     try:
-        return out.relative_to(VAULT.resolve()).as_posix()
+        return out.relative_to(ROOT.resolve()).as_posix()
     except Exception:
         return str(out)
 
@@ -590,7 +590,7 @@ def finish(args, result, b):
 
 
 async def files(args):
-    """Documents from the latest messages of one chat — to the vault's tg_files folder. Marks untouched."""
+    """Documents from the latest messages of one chat — to the storage's tg_files folder. Marks untouched."""
     from telethon import types
     dest = path("tg_files", cfg.get("mail_files") or "inbox/files")
     limit, most = args.back or 40, args.max or FILES_DEFAULT
@@ -671,7 +671,12 @@ def main():
         ap.error("--back only together with --chat")
     if args.cmd == "seen":
         seen(args)
-    elif args.cmd == "login":
+        return
+    try:
+        import telethon  # noqa: F401
+    except ImportError:
+        cli.fail("the personal-account reader needs the telethon package", hint="pip install 'tg-tool[account]'", args=args)
+    if args.cmd == "login":
         if cli.dry(args):
             cli.fail("login has no dry run: it signs in and writes the session", hint="run tg-tool account login without --dry-run",
                      code=cli.USAGE, args=args)

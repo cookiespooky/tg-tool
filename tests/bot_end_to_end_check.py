@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The intake bot end to end, no network and no server: a stand-in Bot API on 127.0.0.1, the real bot.py, real
-encryption, the real `lifeos bot pull` on a made-up vault in another language (its data is Russian on purpose).
+"""The intake bot end to end, no network and no server: a stand-in Bot API on 127.0.0.1, the real server, real
+encryption, the real `tg-tool bot pull` on a made-up storage in another language (its data is Russian on purpose).
 
     python3 tests/bot_end_to_end_check.py
 """
@@ -144,29 +144,15 @@ def main():
     if not shutil.which("openssl"):
         print("skipped: no openssl")
         return
-    tmp = Path(tempfile.mkdtemp(prefix="lifeos-bot-check-"))
-    vault, conf, srv = tmp / "vault", tmp / "conf", tmp / "server"
-    for d in (vault, conf, srv):
+    tmp = Path(tempfile.mkdtemp(prefix="tg-tool-e2e-check-"))
+    storage, conf, srv = tmp / "storage", tmp / "conf", tmp / "server"
+    for d in (storage, conf, srv):
         d.mkdir()
-    # the vault speaks its own language: a dictionary with a command word and one answer; the rest stays English
-    (vault / "locales").mkdir()
-    (vault / "locales" / "xx.json").write_text(json.dumps({
-        "bot.command.tasks": "задачи",
-        "bot.reply.unknown": "Не знаю, чей это аккаунт в Life OS. Попросите {owner} связать его с вами — и /tasks заработает."},
-        ensure_ascii=False), encoding="utf-8", newline='\n')
-    (vault / "tg-tool.yaml").write_text(f'lang: xx\nowner: Проверка\nwork_chats: ["Мастерская заказы"]\nbot_send_chats: ["Мастерская заказы"]\nbot_dir: "{srv}"\n', encoding="utf-8", newline='\n')
-    (vault / "tasks").mkdir()
-    for name, fm, line in (
-            ("Employee-G — шрифт для вывески", 'kind: "задача"\nwho: "[[people/Employee-G]]"\nabout: "[[deals/Вывеска кафе]]"', "- [ ] Employee-G — шрифт для вывески 📅 2026-11-20"),
-            ("Employee-G — какой размер букв", 'kind: "вопрос"\nwho: "[[people/Employee-G]]"', "- [ ] Employee-G — какой размер букв"),
-            ("Employee-G — старое", 'kind: "задача"\nwho: "[[people/Employee-G]]"', "- [x] Employee-G — старое ✅ 2026-11-01"),
-            ("Contractor-A — счёт поставщику", 'kind: "задача"\nwho: "[[people/Contractor-A]]"', "- [ ] Contractor-A — счёт поставщику"),
-            ("Проверка — подписать договор", 'kind: "задача"\nwho: "[[people/Проверка]]"', "- [ ] Проверка — подписать договор")):
-        (vault / "tasks" / f"{name}.md").write_text(f'---\ntype: "task"\n{fm}\n---\n\n# {name}\n\n{line}\n', encoding="utf-8", newline='\n')
-    (vault / "contacts" / "telegram").mkdir(parents=True)
-    (vault / "contacts" / "telegram" / "Employee-G (@marina).md").write_text(
+    (storage / "tg-tool.yaml").write_text(f'work_chats: ["Мастерская заказы"]\nbot_send_chats: ["Мастерская заказы"]\nbot_dir: "{srv}"\n', encoding="utf-8", newline='\n')
+    (storage / "contacts" / "telegram").mkdir(parents=True)
+    (storage / "contacts" / "telegram" / "Employee-G (@marina).md").write_text(
         '---\ntype: "tg-profile"\ntg_id: "777"\nname: "Employee-G"\nperson: "[[personalities/Employee-G]]"\n---\n# Employee-G\n', encoding="utf-8", newline='\n')
-    env = {**os.environ, "TG_TOOL_ROOT": str(vault), "TG_TOOL_CONF": str(conf), "PYTHONPATH": str(ROOT)}
+    env = {**os.environ, "TG_TOOL_ROOT": str(storage), "TG_TOOL_CONF": str(conf), "PYTHONPATH": str(ROOT)}
     pull = [sys.executable, "-m", "tg_tool", "bot"]
     subprocess.run(pull + ["keys"], env=env, check=True, capture_output=True)
     (srv / "state.json").write_text(json.dumps({"pair": hashlib.sha256("верный-код".encode()).hexdigest()}), encoding="utf-8", newline='\n')
@@ -228,7 +214,7 @@ def main():
     r = subprocess.run(pull + ["send", "Мастерская заказы", "-", "--yes"], env=local, input="Завтра сверка\nв 10", capture_output=True, text=True, encoding='utf-8')
     out = [json.loads(f.read_text(encoding="utf-8")) for f in (srv / "outbox").glob("*.json")]
     ok(r.returncode == 0 and out == [{"chat": -200, "text": "Завтра сверка\nв 10"}], f"with --yes a file for the group goes to outbox, the text from standard input ({out})")
-    log = list(vault.rglob("bot_sent.jsonl"))
+    log = list(storage.rglob("bot_sent.jsonl"))
     ok(len(log) == 1 and "Завтра сверка" in log[0].read_text(encoding="utf-8"), "what was sent is logged in bot_sent.jsonl")
     CALLS.clear()
     subprocess.run([sys.executable, "-m", "tg_tool", "bot-server"], env=benv, capture_output=True, timeout=120)
@@ -265,7 +251,7 @@ def main():
        and sent[0][1]["_name"] == doc.name and sent[0][1]["_data"] == doc.read_bytes(),
        "a short text is the document's caption; the name (Cyrillic, quotes) and the content are intact")
     ok(not list(out_dir.iterdir()), "after sending outbox is empty: the file and the job are deleted")
-    ok("Договор «Мастерская».pdf" in next(vault.rglob("bot_sent.jsonl")).read_text(encoding="utf-8"), "the sent log holds the file names")
+    ok("Договор «Мастерская».pdf" in next(storage.rglob("bot_sent.jsonl")).read_text(encoding="utf-8"), "the sent log holds the file names")
     long_text = "Подробно. " * 120
     subprocess.run(pull + ["send", "Мастерская заказы", long_text, "--file", str(doc), "--file", str(sheet), "--yes"], env=local, capture_output=True, text=True, encoding='utf-8')
     sent = run_bot()
@@ -290,19 +276,19 @@ def main():
     (out_dir / "4_0.bin").unlink()
 
     print("Another owner's key")
-    other, before = tmp / "other", set(vault.rglob("*.md"))
+    other, before = tmp / "other", set(storage.rglob("*.md"))
     subprocess.run(pull + ["keys"], env={**env, "TG_TOOL_CONF": str(other)}, check=True, capture_output=True)
     r = subprocess.run(pull + ["pull"], env={**env, "TG_TOOL_CONF": str(other), "TG_TOOL_BOT_LOCAL": str(srv / "inbox")},
                        capture_output=True, text=True, encoding='utf-8')
-    ok(set(vault.rglob("*.md")) == before and len(list((srv / "inbox").iterdir())) == len(stored),
+    ok(set(storage.rglob("*.md")) == before and len(list((srv / "inbox").iterdir())) == len(stored),
        "another key reads no items, and nothing is deleted on the server")
 
     print("pull --json: items in STATE, no notes")
     srv2 = tmp / "server-json"
     shutil.copytree(srv / "inbox", srv2 / "inbox")
     jenv = {**env, "TG_TOOL_BOT_LOCAL": str(srv2 / "inbox")}
-    pending = vault / ".tg-tool" / "state" / "bot" / "pending"
-    notes_before = set(vault.rglob("*.md"))
+    pending = storage / ".tg-tool" / "state" / "bot" / "pending"
+    notes_before = set(storage.rglob("*.md"))
 
     def jpull(*extra):
         p = subprocess.run(pull + ["pull", "--json", *extra], env=jenv, capture_output=True, text=True, encoding='utf-8')
@@ -323,7 +309,7 @@ def main():
     ok(code == 0 and d["new"] == len(stored) - 1 and not list((srv2 / "inbox").iterdir())
        and len(list(pending.glob("*.json"))) == len(stored) - 1,
        f"pull --json: every item moved from the server into STATE ({err.strip()[-200:]})")
-    ok(set(vault.rglob("*.md")) == notes_before, "pull --json writes no notes")
+    ok(set(storage.rglob("*.md")) == notes_before, "pull --json writes no notes")
     ok(not list((srv2 / "outbox").glob("*.json")) if (srv2 / "outbox").exists() else True,
        "pull --json answers no commands without --answer")
 
@@ -342,7 +328,7 @@ def main():
        and thought.get("batch") not in (None, comment.get("batch")),
        "the owner's comment and what he forwarded share a batch; a later message is a batch of its own")
     photo = next((i["file"] for i in olga if i.get("file")), {})
-    ok(photo.get("path") and Path(photo["path"]).read_bytes() == PHOTO and str(vault / ".tg-tool" / "state") in photo["path"],
+    ok(photo.get("path") and Path(photo["path"]).read_bytes() == PHOTO and str(storage / ".tg-tool" / "state") in photo["path"],
        "the photo is decrypted into STATE/bot/files/ and its path is in the item")
     hidden = next((i for i in items if (i.get("forwarded") or {}).get("type") == "hidden_user"), {})
     ok(hidden.get("forwarded", {}).get("author", {}).get("name") == "Скрытый" and hidden.get("file", {}).get("not_saved"),
@@ -371,48 +357,48 @@ def main():
     ok(p.returncode == 0 and d["waiting"] == 0 and not list(pending.glob("*.json")) and Path(photo.get("path") or "/").exists(),
        "seen drops what the last pull returned; files stay for the model to move")
 
-    print("Pull and notes by the vault's templates (bot_notes)")
-    vault3, srv3 = tmp / "vault-templates", tmp / "server-templates"
-    shutil.copytree(vault, vault3)
+    print("Pull and notes by the storage's templates (bot_notes)")
+    storage3, srv3 = tmp / "storage-templates", tmp / "server-templates"
+    shutil.copytree(storage, storage3)
     shutil.copytree(srv / "inbox", srv3 / "inbox")
-    shutil.copytree(ROOT / "examples" / "templates", vault3 / "templates" / "bot")
-    with open(vault3 / "tg-tool.yaml", "a", encoding="utf-8", newline="\n") as f:
+    shutil.copytree(ROOT / "examples" / "templates", storage3 / "templates" / "bot")
+    with open(storage3 / "tg-tool.yaml", "a", encoding="utf-8", newline="\n") as f:
         f.write("bot_notes: templates/bot\n")
-    tenv = {**env, "TG_TOOL_ROOT": str(vault3), "TG_TOOL_BOT_LOCAL": str(srv3 / "inbox")}
-    md_before = sorted(vault3.rglob("*.md"))
+    tenv = {**env, "TG_TOOL_ROOT": str(storage3), "TG_TOOL_BOT_LOCAL": str(srv3 / "inbox")}
+    md_before = sorted(storage3.rglob("*.md"))
     r = subprocess.run(pull + ["pull", "--dry-run", "--json"], env=tenv, capture_output=True, text=True, encoding="utf-8")
     ok(r.returncode == 0 and "items" in json.loads(r.stdout or "{}"), "pull --json stays the items, bot_notes or not")
     r = subprocess.run(pull + ["pull", "--dry-run"], env=tenv, capture_output=True, text=True, encoding="utf-8")
-    ok(r.returncode == 0 and "dry run" in r.stdout and "inbox/forwarded/" in r.stdout and sorted(vault3.rglob("*.md")) == md_before
+    ok(r.returncode == 0 and "dry run" in r.stdout and "inbox/forwarded/" in r.stdout and sorted(storage3.rglob("*.md")) == md_before
        and len(list((srv3 / "inbox").iterdir())) == len(stored), "pull --dry-run names the notes; nothing written, nothing deleted")
     r = subprocess.run(pull + ["pull", "--notes", "--dry-run", "--json"], env=tenv, capture_output=True, text=True, encoding="utf-8")
     d = json.loads(r.stdout or "{}")
     ok(r.returncode == 0 and d.get("dry_run") and len(d.get("notes", [])) == 7 and len(d.get("profiles", [])) == 3
-       and "items" not in d and sorted(vault3.rglob("*.md")) == md_before and len(list((srv3 / "inbox").iterdir())) == len(stored),
+       and "items" not in d and sorted(storage3.rglob("*.md")) == md_before and len(list((srv3 / "inbox").iterdir())) == len(stored),
        "pull --notes --json: the notes as JSON (what collect runs with bot_notes); --dry-run writes nothing")
     r = subprocess.run(pull + ["pull", "--notes", "--json"], env=jenv, capture_output=True, text=True, encoding="utf-8")
     ok(r.returncode == 2 and "bot_notes" in r.stderr, "pull --notes without bot_notes: a usage error")
-    broken = vault3 / "templates" / "bot" / "group.md"
+    broken = storage3 / "templates" / "bot" / "group.md"
     good = broken.read_text(encoding="utf-8")
     broken.write_text(good.replace("{{chat}}", "{{no_such_field}}"), encoding="utf-8", newline="\n")
     r = subprocess.run(pull + ["pull"], env=tenv, capture_output=True, text=True, encoding="utf-8")
     ok(r.returncode == 2 and "no_such_field" in r.stderr and len(list((srv3 / "inbox").iterdir())) == len(stored),
        "a template with an unknown field: a usage error naming it, nothing deleted on the server")
     broken.write_text(good, encoding="utf-8", newline="\n")
-    for f in set(vault3.rglob("*.md")) - set(md_before):
+    for f in set(storage3.rglob("*.md")) - set(md_before):
         f.unlink()                                       # notes written before the failing template
-    shutil.rmtree(vault3 / "inbox" / "files", ignore_errors=True)
+    shutil.rmtree(storage3 / "inbox" / "files", ignore_errors=True)
     r = subprocess.run(pull + ["pull"], env=tenv, capture_output=True, text=True, encoding="utf-8")
     ok(r.returncode == 0 and "7 notes, 3 Telegram profiles" in r.stdout, f"pull wrote the notes ({r.stdout.strip()[:80]}; {r.stderr.strip()[-200:]})")
-    fw = sorted((vault3 / "inbox" / "forwarded").glob("*.md"))
-    own = sorted((vault3 / "inbox").glob("*.md"))
+    fw = sorted((storage3 / "inbox" / "forwarded").glob("*.md"))
+    own = sorted((storage3 / "inbox").glob("*.md"))
     first = next((f.read_text(encoding="utf-8") for f in fw if "Client-C" in f.name), "")
     ok(first.startswith('---\ntype: "forwarded"') and "## Task\n\nпоставь задачу: ответить про шрифт до понедельника\n" in first,
        "a forward: the template's properties; the owner's comment in the template's task section")
     ok(first.count("Client-C Т (@olga_t):") == 2 and '"forward_origin"' in first, "each forwarded line by line.forward; the metadata at the end")
-    files = list((vault3 / "inbox" / "files").glob("*"))
+    files = list((storage3 / "inbox" / "files").glob("*"))
     ok(len(files) == 1 and files[0].read_bytes() == PHOTO and f"![[inbox/files/{files[0].name}]]" in first,
-       "the photo is decrypted into the vault's files folder and embedded by file.saved")
+       "the photo is decrypted into the storage's files folder and embedded by file.saved")
     ok(len(own) == 1 and own[0].read_text(encoding="utf-8").endswith("---\nмысль: бот должен собирать заметки сам\n"),
        "the owner's own message: own.md, the text and nothing the code added")
     hidden = next((f.read_text(encoding="utf-8") for f in fw if "hidden account" in f.name), "")
@@ -420,16 +406,16 @@ def main():
     grp = next((f.read_text(encoding="utf-8") for f in fw if "Мастерская" in f.name), "")
     ok('type: "chat-log"' in grp and "Беруши удерживается" in grp, "a group's messages — group.md")
     ok(not any(x in f.read_text(encoding="utf-8") for f in fw + own for x in ("секрет чужого", "сообщение чужой группы")),
-       "nothing from strangers reached the vault")
-    prof = {f.name: f.read_text(encoding="utf-8") for f in (vault3 / "contacts" / "telegram").glob("*.md")}
+       "nothing from strangers reached the storage")
+    prof = {f.name: f.read_text(encoding="utf-8") for f in (storage3 / "contacts" / "telegram").glob("*.md")}
     mar = prof.get("Employee-G (@marina).md", "")
     ok(len(prof) == 3 and '"[[personalities/Employee-G]]"' in mar and "Керамика на заказ" in mar and '"Мастерская заказы"' in mar,
        f"profiles: found again by tg_id, person kept, bio and where seen added ({sorted(prof)})")
     ok(not list((srv3 / "inbox").iterdir()), "what was written is deleted on the server")
     r = subprocess.run(pull + ["pull"], env=tenv, capture_output=True, text=True, encoding="utf-8")
-    ok("nothing new" in r.stdout and sorted((vault3 / "inbox" / "forwarded").glob("*.md")) == fw, "a second pull duplicates nothing")
+    ok("nothing new" in r.stdout and sorted((storage3 / "inbox" / "forwarded").glob("*.md")) == fw, "a second pull duplicates nothing")
     russian = ("Задание", "Переслано", "Сообщения", "Метаданные", "аккаунт скрыт", "не сохранён", "Описания нет")
-    ok(not any(w in f.read_text(encoding="utf-8") for f in vault3.rglob("*.md") for w in russian),
+    ok(not any(w in f.read_text(encoding="utf-8") for f in storage3.rglob("*.md") for w in russian),
        "no word of the code's own: the notes carry only the templates' words and the messages")
 
     print("Pairing by the code in the log")

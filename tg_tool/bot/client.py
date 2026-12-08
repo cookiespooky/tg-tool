@@ -49,7 +49,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from tg_tool.paths import CONF, OWNER, STATE, VAULT, cfg, path  # noqa: E402
+from tg_tool.paths import CONF, ROOT, STATE, cfg, path  # noqa: E402
 from tg_tool import cli  # noqa: E402
 
 KEYS = CONF / "bot"
@@ -62,12 +62,12 @@ RUSER = NAME.replace("-", "")
 REMOTE = cfg.get("bot_dir") or f"/var/lib/{NAME}"
 BATCH_GAP = 5            # seconds between the messages of one forward
 NAME_OK = re.compile(r"^\d{8}T\d{6}_\d+(p\d+)?\.(json|bin)\.cms$")
-PROFILES = VAULT / (cfg.get("contacts") or "contacts") / "telegram"
+PROFILES = ROOT / (cfg.get("contacts") or "contacts") / "telegram"
 ANSWERED = STATE / "bot_answered.json"
 PENDING = STATE / "bot" / "pending"        # pull --json: decrypted items until `bot seen`
 BOT_FILES = STATE / "bot" / "files"        # their files; kept after `seen`, the model moves what it keeps
 LAST_PULL = STATE / "bot" / "last_pull.json"
-WORK = {str(c).strip().lower() for c in (cfg.get("work_chats") or [])}   # read by Life OS's older note writer; commands name their own chats
+WORK = {str(c).strip().lower() for c in (cfg.get("work_chats") or [])}   # for note writers outside this package; commands name their own chats
 SEND = {str(c).strip().lower() for c in (cfg.get("bot_send_chats") or [])}   # where `bot send` may write; empty — nowhere
 SENT = STATE / "bot_sent.jsonl"                                              # the log of what was sent: time, chat, text
 SEND_MAX = 50_000_000                                                        # Bot API takes no larger document
@@ -130,8 +130,9 @@ def ssh_cmd():
     if not host:
         die("tg-tool.yaml has no bot_host (for example root@server) — where to take the bot's items from")
     cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
+    # %C is a hash of the host, port and user: a second storage with another server never reuses this one's connection
     if os.name != "nt":                   # Windows ssh has no connection sharing: "Failed to connect to new control master"
-        cmd += ["-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/tg-tool-bot-ssh", "-o", "ControlPersist=5m"]
+        cmd += ["-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/tg-tool-%C", "-o", "ControlPersist=5m"]
     if cfg.get("bot_key"):
         cmd += ["-i", os.path.expanduser(cfg["bot_key"])]
     return cmd + [host]
@@ -465,7 +466,7 @@ def command_reply(spec, item, tail, available):
     try:
         result = subprocess.run(program, input=json.dumps(command_payload(item, tail), ensure_ascii=False),
                                 capture_output=True, text=True, encoding="utf-8",
-                                timeout=float(spec.get("timeout", 10)), shell=False, cwd=VAULT)
+                                timeout=float(spec.get("timeout", 10)), shell=False, cwd=ROOT)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"/{spec.get('name', '?')}: {exc}") from exc
     if result.returncode:
@@ -705,7 +706,7 @@ def main():
         notes.pull_notes(a, sys.modules[__name__])
     elif a.cmd == "pull" and cli.wants_json(a):
         pull_json(a)
-    elif a.cmd == "pull" and cfg.get("bot_notes"):  # notes by the vault's own templates (tg_tool/bot/notes.py)
+    elif a.cmd == "pull" and cfg.get("bot_notes"):  # notes by the storage's own templates (tg_tool/bot/notes.py)
         from tg_tool.bot import notes
         notes.pull_notes(a, sys.modules[__name__])
     elif a.cmd == "pull" and cli.dry(a):

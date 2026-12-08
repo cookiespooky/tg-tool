@@ -12,7 +12,7 @@ CERT="$HOME/.config/tg-tool/bot/owner.crt"
 STRINGS="$STORAGE/strings.json"
 RUSER="${NAME//-/}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-CONTROL="${TMPDIR:-/tmp}/tg-tool-deploy-${NAME}.sock"
+CONTROL="/tmp/tg-tool-deploy-%C"   # %C: a hash of the host, port and user
 SSH=(ssh -o BatchMode=yes -o ControlMaster=auto -o ControlPath="$CONTROL" -o ControlPersist=60 -i "$KEY" "$HOST")
 SCP=(scp -q -o BatchMode=yes -o ControlMaster=auto -o ControlPath="$CONTROL" -i "$KEY")
 

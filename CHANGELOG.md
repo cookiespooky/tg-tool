@@ -1,6 +1,6 @@
 # Changelog
 
-## Current
+## 0.1.0
 
 - Make configurable bot commands reliable: owner identity reaches programs, built-in help is chat-aware, all
   whitespace separates arguments, failed programs get one attempt, and relative programs use the storage folder.
@@ -12,3 +12,5 @@
   restarts a running service.
 - Pair without a deploy step: a bot started without an owner issues a one-time code and prints `/pair <code>` to
   its log with a warning that the code stays there until used; `PAIR=new` unpairs and issues another.
+- Prepare the first release: `--help` works outside a storage folder, README lists every setting, each server gets
+  its own shared SSH connection, Telethon is an optional `[account]` extra, and the offline check runs in CI.

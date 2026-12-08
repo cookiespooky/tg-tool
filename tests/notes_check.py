@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Check the template language of `tg_tool/bot/notes.py` on a made-up vault; the notes end to end are in
-`tests/bot_end_to_end_check.py` and `lava_check.py`."""
+"""Check the template language of `tg_tool/bot/notes.py` on a made-up storage; the notes end to end are in
+`tests/bot_end_to_end_check.py`."""
 import os
 import sys
 import tempfile
@@ -60,7 +60,7 @@ tpl.mkdir()
 (tpl / "parts.json").write_text('{"file.own": "../outside.md", "file.group": "inbox/{{chat}}.md"}', encoding="utf-8", newline='\n')
 (tpl / "profile.md").write_text("---\ntype: x\n---\n", encoding="utf-8", newline='\n')
 w = botnotes.Writer(tpl, {}, lambda b: b)
-check("leads outside the vault" in fails(w.target, "own", {}), "a file part that leads outside the vault is refused")
+check("leads outside the storage" in fails(w.target, "own", {}), "a file part that leads outside the storage is refused")
 check("no file.payment" in fails(w.target, "payment", {}), "a kind with no file part is refused")
 check("no template group.md" in fails(w.note, "group", {}), "a kind with no note template is refused")
 check("holds {{tg_id}}" in fails(w.profile, {"user": {"id": 1}, "received": 0}, lambda p: {}),

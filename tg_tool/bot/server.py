@@ -27,8 +27,8 @@ What it does and does not do:
 - About people seen in what it receives (the author of a group message, the author of a forward unless hidden) it asks
   for the profile (`getChat`) — once a week per person, encrypted the same way; `tg-tool bot pull` puts it into
   `contacts/telegram/`.
-- The words it writes to people come from `strings.json` next to it — the vault's language, put there by the deploy
-  (`the configured strings file`); without the file, the package's English dictionary.
+- The words it writes to people come from the file named by `STRINGS` — the owner's language, put there by the
+  deploy; without it, the package's English `strings.json`.
 
 Pairing the owner: the Bot API does not say who created a bot, so a bot started without an owner issues a one-time
 code, keeps its hash in the state and prints the code to its log (the terminal; on a server the systemd journal).
@@ -42,7 +42,7 @@ Settings are environment variables (on the server `/etc/tg-tool-bot/env`, read b
     DIR=…          the state folder (default /var/lib/tg-tool-bot)
     CERT=…         the owner's certificate that encrypts everything received (default /etc/tg-tool-bot/owner.crt)
     API=…          the Bot API address (default https://api.telegram.org; another one only in the check)
-    STRINGS=…      the dictionary of the words to people (default strings.json next to the bot)
+    STRINGS=…      the dictionary of the words to people (default: the package's English strings.json)
     PAIR=new       for one start: unpair the owner and issue a new pairing code
 """
 import hashlib
@@ -79,10 +79,9 @@ INBOX, OUTBOX, STATE = DIR / "inbox", DIR / "outbox", DIR / "state.json"
 
 
 def _strings():
-    """The words the bot writes to people, in the owner's language: STRINGS, else strings.json next to the bot (the
-    deploy puts the storage's dictionary there), else the package's English dictionary."""
+    """The words the bot writes to people, in the owner's language: STRINGS, else the package's English strings.json."""
     here = Path(__file__).resolve().parent
-    for p in (os.environ.get("STRINGS"), here / "strings.json", here.parent.parent / "locales" / "en.json"):
+    for p in (os.environ.get("STRINGS"), here / "strings.json"):
         try:
             if p:
                 return json.loads(Path(p).read_text(encoding="utf-8"))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The intake bot's items as notes, written only by the vault's own templates — plain `tg-tool bot pull` in a vault
+"""The intake bot's items as notes, written only by the storage's own templates — plain `tg-tool bot pull` in a storage
 that sets `bot_notes` in tg-tool.yaml. Without that key plain `pull` is `pull --json` (items in STATE for the model).
 
     bot_notes: templates      # in tg-tool.yaml: the folder of the bot's note templates
@@ -10,11 +10,12 @@ The code adds no word of its own: every word, heading, property name and file na
   forwarded messages; the owner's own text in it is the `task` field (the comment on what was forwarded).
 - `own.md` — the same action with nothing forwarded: what the owner wrote to the bot.
 - `group.md` — a group's messages, one note per group and run.
-- `payment.md` — a payment event (`an optional producer`), one note per event.
+- `payment.md` — a payment event, one note per event. The bot makes none: a program of your own may put
+  `{"kind": "payment", "received": <time>, "source": …, "event": {…}, "raw": {…}}` into the inbox the same way.
 - `profile.md` — a Telegram profile, one note per person: found again, in the folder `file.profile` leads to, by
   the property the template fills with `{{tg_id}}`; a new profile updates the fields, an empty answer keeps the known value, `seen_in` accumulates, and
   `person` (set by the review) is kept.
-- `parts.json` — named small templates: the note file names (`file.<kind>`, a path from the vault root), a person
+- `parts.json` — named small templates: the note file names (`file.<kind>`, a path from the storage root), a person
   (`person`), a forward's author and place (`author.<type>`, `place.<type>`, `type` from Telegram's
   `forward_origin`), a message line (`line.forward`, `line.group`), a file (`file.saved`, `file.not_stored`,
   `file.missing`), the payment title (`payment.title.<event>`, `payment.title.free`, `payment.title`), a profile's
@@ -28,7 +29,7 @@ newline); `{{?field}}…{{/field}}` renders once when the field is not empty, `{
 `{{#field}}…{{/field}}` over each item of a list (`{{.}}` is a plain item; an object's keys are fields). A section tag alone on its line takes the line with it.
 An unknown field is an error naming the template.
 
-Fields — every note: `at` (Unix time of the first message, or of receipt), `files` (the vault folder for files).
+Fields — every note: `at` (Unix time of the first message, or of receipt), `files` (the storage folder for files).
 `forward`: `authors` (list), `places` (list), `written` (time of the earliest original), `count`, `task`,
 `task_files` (list), `has_task` (a task or its files), `lines` (list of rendered `line.forward`), `metadata` (Telegram's messages as JSON). `own`:
 `title` (its first line), `pieces` (list of texts and files). `group`: `chat`, `count`, `lines` (`line.group`),
@@ -46,7 +47,7 @@ from datetime import datetime
 from pathlib import Path
 
 from tg_tool import cli  # noqa: E402
-from tg_tool.paths import VAULT, cfg, path  # noqa: E402
+from tg_tool.paths import ROOT, cfg, path  # noqa: E402
 
 KINDS = ("forward", "own", "group", "payment", "profile")
 
@@ -182,13 +183,13 @@ class Writer:
         name = self.r.part(f"file.{kind}", fields).strip()
         if not name:
             raise TemplateError(f"parts.json has no file.{kind}: where its notes go")
-        p = (VAULT / name).resolve()
-        if VAULT.resolve() not in p.parents:
-            raise TemplateError(f"file.{kind} leads outside the vault: {name}")
+        p = (ROOT / name).resolve()
+        if ROOT.resolve() not in p.parents:
+            raise TemplateError(f"file.{kind} leads outside the storage: {name}")
         return p
 
     def fresh(self, p):
-        """A name not taken yet: notes already in the vault are never overwritten."""
+        """A name not taken yet: notes already in the storage are never overwritten."""
         q, i = p, 2
         while q.exists() or q in self.planned:
             q = p.with_name(f"{p.stem} {i}{p.suffix}")
@@ -238,7 +239,7 @@ class Writer:
         if not self.dry:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(self.decrypt(data))
-        return self.r.part("file.saved", {**base, "path": target.relative_to(VAULT).as_posix()})
+        return self.r.part("file.saved", {**base, "path": target.relative_to(ROOT).as_posix()})
 
     @staticmethod
     def content(text, file):
@@ -260,7 +261,7 @@ class Writer:
                 t, f = text_of(i["message"]), self.file(i)
                 title = title or t
                 pieces += [x for x in (t, f) if x]
-            fields = {"at": at, "files": self.files.relative_to(VAULT).as_posix(),
+            fields = {"at": at, "files": self.files.relative_to(ROOT).as_posix(),
                       "title": title.splitlines()[0] if title else "", "pieces": pieces}
             return self.write(self.fresh(self.target("own", fields)), self.note("own", fields))
         authors, places, dates, lines = [], [], [], []
@@ -275,7 +276,7 @@ class Writer:
                                                       "content": self.content(text_of(i["message"]), self.file(i))}))
         task = "\n\n".join(x for x in (text_of(i["message"]) for i in own) if x)
         task_files = [self.file(i) for i in own if i.get("file")]
-        fields = {"at": at, "files": self.files.relative_to(VAULT).as_posix(), "authors": authors, "places": places,
+        fields = {"at": at, "files": self.files.relative_to(ROOT).as_posix(), "authors": authors, "places": places,
                   "written": min((d for d in dates if d), default=None), "count": len(fwd), "task": task,
                   "task_files": task_files, "has_task": bool(task or task_files), "lines": lines, "metadata": self.metadata(batch)}
         return self.write(self.fresh(self.target("forward", fields)), self.note("forward", fields))
@@ -289,7 +290,7 @@ class Writer:
             lines.append(self.r.part("line.group", {"at": m.get("date"), "from": self.person(m.get("from")),
                                                     "forwarded_from": o[0] if o else "",
                                                     "content": self.content(text_of(m), self.file(i))}))
-        fields = {"at": at, "files": self.files.relative_to(VAULT).as_posix(), "chat": title, "count": len(items),
+        fields = {"at": at, "files": self.files.relative_to(ROOT).as_posix(), "chat": title, "count": len(items),
                   "lines": lines, "metadata": self.metadata(items)}
         return self.write(self.fresh(self.target("group", fields)), self.note("group", fields))
 
@@ -300,7 +301,7 @@ class Writer:
         title = self.r.part("payment.title.free" if free and "payment.title.free" in self.r.parts else
                             f"payment.title.{ev}" if f"payment.title.{ev}" in self.r.parts else "payment.title", {})
         amount = f"{e.get('amount')} {e.get('currency') or ''}".strip() if e.get("amount") is not None else ""
-        fields = {"at": item["received"], "files": self.files.relative_to(VAULT).as_posix(), "event": ev,
+        fields = {"at": item["received"], "files": self.files.relative_to(ROOT).as_posix(), "event": ev,
                   "title": title, "product": e.get("product") or "", "amount": amount, "currency": e.get("currency") or "",
                   "buyer": e.get("email") or "", "status": e.get("status") or "",
                   "reason": e.get("error") or e.get("reason") or "", "contract": e.get("id") or "",
@@ -358,7 +359,7 @@ class Writer:
             if not new[k] and old.get(k):                    # a refusal or an empty answer keeps what is known
                 new[k] = old[k]
         new["title"] = self.r.part("profile.title", new)
-        new["files"] = self.files.relative_to(VAULT).as_posix()
+        new["files"] = self.files.relative_to(ROOT).as_posix()
         p = found or self.fresh(self.target("profile", new))
         if found:
             self.planned.add(found)
@@ -431,7 +432,7 @@ def pull_notes(a, bp):
             names.append(i["file"]["stored"])
     if not dry:
         bp.remove(names)                               # from the server only what now lies in a note
-    rel = lambda p: p.resolve().relative_to(VAULT.resolve()).as_posix()  # noqa: E731
+    rel = lambda p: p.resolve().relative_to(ROOT.resolve()).as_posix()  # noqa: E731
     data = {"messages": len(done) - len([i for i in done if i["kind"] == "profile"]), "notes": [rel(p) for p in made],
             "profiles": [rel(p) for p in seen], "failed": failed, "dry_run": dry}
 

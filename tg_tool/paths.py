@@ -33,11 +33,13 @@ def _root():
     for folder in (Path.cwd().resolve(), *Path.cwd().resolve().parents):
         if (folder / CONFIG_NAME).is_file():
             return folder
+    if {"-h", "--help"} & set(sys.argv[1:]):             # help must work before anything is configured
+        return Path.cwd().resolve()
     print(f"error: no {CONFIG_NAME} in this folder or above it\nhint: run from a configured folder or set TG_TOOL_ROOT", file=sys.stderr)
     raise SystemExit(2)
 
 
-ROOT = VAULT = _root()
+ROOT = _root()
 CONFIG = Path(os.path.expanduser(os.environ.get("TG_TOOL_CONFIG", str(ROOT / CONFIG_NAME))))
 if os.environ.get("TG_TOOL_CONFIG_JSON"):
     cfg = json.loads(os.environ["TG_TOOL_CONFIG_JSON"])
