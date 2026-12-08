@@ -29,6 +29,8 @@
     // Home only: a shared group with more members than this is a community, not a circle — everyone would be
     // joined through it. null shows them all.
     maxSharedMembers: 200,
+    // A lens: a Set of person ids — only they are drawn, whatever the view. null draws everyone.
+    only: null,
   }
 
   // --- the model: the page's data with its cross-references resolved ------------------------------------------
@@ -130,7 +132,7 @@
   }
 
   function visible(p, o) {
-    return o.includeBots || !p.bot
+    return (o.includeBots || !p.bot) && (!o.only || o.only.has(p.id))
   }
 
   // --- nodes and edges ---------------------------------------------------------------------------------------

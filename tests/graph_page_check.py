@@ -162,6 +162,7 @@ out.home = { center: home.center, layout: home.layout, users: ids(home, 'user'),
 out.open = (() => { const nb = V.getNeighborhood({ type: 'home' }, model, { collapseInactive: false }); return { users: ids(nb, 'user'), more: ids(nb, 'more'), presence: edges(nb, 'presence').length } })()
 const hidden = V.getNeighborhood({ type: 'home' }, model, { hideNames: true })
 out.shared = { nodes: home.nodes.filter((n) => n.shared).map((n) => [n.id, n.label, !!n.inert]), edges: edges(home, 'commonGroup'), hidden: hidden.nodes.filter((n) => n.shared).map((n) => n.label) }
+out.lens = ids(V.getNeighborhood({ type: 'home' }, model, { only: new Set([2, 6]), collapseInactive: false }), 'user')
 out.bots = ids(V.getNeighborhood({ type: 'home' }, model, { includeBots: true }), 'user')
 out.cross = ids(V.getNeighborhood({ type: 'home' }, model, { onlyIntersections: true }), 'user')
 out.hidden = hidden.nodes.map((n) => [n.label, n.initials])
@@ -203,6 +204,7 @@ console.log(JSON.stringify(out))
         check("a group shared with two of the shown people is a node joined to both; one person's group and a named group are not",
               v["shared"]["nodes"] == [["shared:78", "School friends", True]]
               and v["shared"]["edges"] == ["shared:78>user:2", "shared:78>user:6"] and v["shared"]["hidden"] == ["Shared group 2"])
+        check("a lens draws only the people it names", v["lens"] == ["user:2", "user:6"])
         check("two links between the same two people are one dashed edge with both kinds",
               len(home["assigned"]) == 1 and home["assigned"][0]["label"] == "client of · mentor of")
         check("«only people who join two or more groups» keeps them and the linked", v["cross"] == ["user:2", "user:5", "user:6"])

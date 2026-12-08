@@ -169,6 +169,10 @@ th, td { padding: 6px 16px; text-align: left; border-bottom: 1px solid var(--bor
 td:first-child { white-space: normal; overflow-wrap: anywhere; min-width: 160px; }
 td.wide { white-space: normal; overflow-wrap: anywhere; min-width: 240px; max-width: 360px; }
 th { position: sticky; top: 0; background: var(--surface); border-bottom-color: var(--border); padding: 0; }
+thead tr:first-child th { height: 34px; }
+.filters th { top: 34px; padding: 4px 12px 6px; font-weight: 400; }
+.filters input, .filters select { width: 100%; min-width: 72px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.clear[hidden] { display: none; }
 th button { width: 100%; border: 0; background: none; padding: 7px 16px; text-align: inherit; font-weight: 600; white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 tbody tr { cursor: pointer; }

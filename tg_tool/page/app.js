@@ -39,6 +39,8 @@
     layoutMode: 'anchored',
     sort: { key: 'last', dir: -1 },
     filter: '',
+    // The table's column filters, by column key. Together with the search box they are also the graph's lens.
+    filters: {},
   }
 
   // ---- small helpers ----------------------------------------------------------------------------------------------
@@ -119,6 +121,8 @@
   const title = el('h1', { class: 'title' })
   const tabGraph = el('button', { class: 'tab', type: 'button', text: 'Graph', onclick: () => setTab('graph') })
   const tabPeople = el('button', { class: 'tab', type: 'button', text: 'People', onclick: () => setTab('people') })
+  // Shown on both tabs while anything is filtered: on the graph it is the only sign of why people are missing.
+  const clearButton = el('button', { class: 'back clear', type: 'button', hidden: true, onclick: () => clearFilters() })
   const hideSwitch = el('input', { type: 'checkbox', checked: prefs.hideNames, onchange: (e) => setPref('hideNames', e.target.checked) })
   const canvasHost = el('div', { class: 'canvas' })
   const hint = el('div', { class: 'hint' })
@@ -130,6 +134,7 @@
     el('header', { class: 'bar' }, [
       backButton,
       title,
+      clearButton,
       el('nav', { class: 'tabs' }, [tabGraph, tabPeople]),
       el('label', { class: 'switch', title: 'Replace every name and group title with a number — for showing the page to someone else' }, [hideSwitch, el('span', { text: 'Hide names' })]),
     ]),
@@ -333,9 +338,9 @@
     return open.map(([a, b]) => `${days[Math.floor(a / 1440) % 7]} ${clock(a)}–${clock(b)}`).join(', ') + (biz(p, 'timezone') ? ` (${biz(p, 'timezone')})` : '')
   }
   const flags = (p) => [fact(p, 'verified') && 'verified', fact(p, 'scam') && 'scam', fact(p, 'fake') && 'fake', prof(p, 'blocked') && 'blocked by you', fact(p, 'close_friend') && 'close friend'].filter(Boolean).join(', ')
-  const textColumn = (key, label, get, wide) => ({ key, label, wide, private: true, value: (p) => String(get(p) || '').toLocaleLowerCase(), show: (p) => String(get(p) || '—') })
-  const numColumn = (key, label, get) => ({ key, label, num: true, private: true, value: (p) => Number(get(p)) || 0, show: (p) => (get(p) == null ? '—' : String(get(p))) })
-  const flagColumn = (key, label, get) => ({ key, label, private: true, value: (p) => (get(p) ? 1 : 0), show: (p) => yes(get(p)), num: true })
+  const textColumn = (key, label, get, wide) => ({ key, label, wide, private: true, type: 'text', value: (p) => String(get(p) || '').toLocaleLowerCase(), show: (p) => String(get(p) || '—') })
+  const numColumn = (key, label, get) => ({ key, label, num: true, private: true, type: 'num', value: (p) => Number(get(p)) || 0, show: (p) => (get(p) == null ? '—' : String(get(p))) })
+  const flagColumn = (key, label, get) => ({ key, label, private: true, type: 'flag', value: (p) => (get(p) ? 1 : 0), show: (p) => yes(get(p)), num: true })
   const PROFILE = [
     textColumn('about', 'About', (p) => prof(p, 'about'), true),
     textColumn('channel', 'Channel', (p) => (channel(p) ? [channel(p).title, channel(p).username ? `@${channel(p).username}` : null].filter(Boolean).join(' · ') : ''), true),
@@ -347,7 +352,7 @@
     { key: 'seen', label: 'Online', num: true, private: true, value: seenRank, show: (p) => { const s = fact(p, 'seen'); return !s ? '—' : s.at && s.kind !== 'online' ? day(s.at) : SEEN[s.kind] || s.kind } },
     flagColumn('premium', 'Premium', (p) => fact(p, 'premium')),
     flagColumn('photo', 'Photo', (p) => fact(p, 'has_photo')),
-    { key: 'birthday', label: 'Birthday', private: true, value: (p) => { const b = prof(p, 'birthday'); return b ? b.month * 100 + b.day : 0 }, show: (p) => birthday(p) || '—', num: true },
+    { key: 'birthday', label: 'Birthday', private: true, type: 'text', value: (p) => { const b = prof(p, 'birthday'); return b ? b.month * 100 + b.day : 0 }, show: (p) => birthday(p) || '—', num: true },
     textColumn('address', 'Business address', (p) => biz(p, 'address'), true),
     textColumn('hours', 'Business hours', hours, true),
     textColumn('intro', 'Business intro', (p) => [biz(p, 'intro_title'), biz(p, 'intro')].filter(Boolean).join(' — '), true),
@@ -356,22 +361,67 @@
     numColumn('gifts', 'Gifts', (p) => prof(p, 'gifts')),
     textColumn('note', 'Your note', (p) => prof(p, 'note'), true),
     textColumn('flags', 'Marks', flags),
-    { key: 'asked', label: 'Profile asked', num: true, private: true, value: (p) => (p.profile ? p.profile.asked_at || 0 : 0), show: (p) => (!p.profile ? '—' : p.profile.error ? `refused: ${p.profile.error}` : day(p.profile.asked_at)) },
+    { key: 'asked', label: 'Profile asked', num: true, private: true, type: 'date', value: (p) => (p.profile ? p.profile.asked_at || 0 : 0), show: (p) => (!p.profile ? '—' : p.profile.error ? `refused: ${p.profile.error}` : day(p.profile.asked_at)) },
   ]
 
   const COLUMNS = [
-    { key: 'name', label: 'Name', value: (p) => personName(p).toLocaleLowerCase(), show: (p) => personName(p) },
-    { key: 'username', label: 'Username', value: (p) => (prefs.hideNames ? '' : (p.username || '').toLocaleLowerCase()), show: (p) => (prefs.hideNames || !p.username ? '—' : `@${p.username}`) },
-    { key: 'direct', label: 'Direct chat', value: (p) => (p.dialog ? p.dialog.last || 1 : 0), show: (p) => (p.dialog ? day(p.dialog.last) : '—'), num: true },
-    { key: 'groups', label: 'Groups', value: (p) => p.chats.length, show: (p) => String(p.chats.length), num: true },
-    { key: 'messages', label: 'Messages', value: (p) => p.chats.reduce((s, r) => s + r.count, 0), show: (p) => String(p.chats.reduce((s, r) => s + r.count, 0)), num: true },
-    { key: 'last', label: 'Last seen', value: lastSeen, show: (p) => day(lastSeen(p)), num: true },
-    { key: 'links', label: 'Links', value: (p) => p.links.length, show: (p) => String(p.links.length), num: true },
+    { key: 'name', label: 'Name', type: 'text', value: (p) => personName(p).toLocaleLowerCase(), show: (p) => personName(p) },
+    { key: 'username', label: 'Username', type: 'text', value: (p) => (prefs.hideNames ? '' : (p.username || '').toLocaleLowerCase()), show: (p) => (prefs.hideNames || !p.username ? '—' : `@${p.username}`) },
+    { key: 'direct', label: 'Direct chat', type: 'date', value: (p) => (p.dialog ? p.dialog.last || 1 : 0), show: (p) => (p.dialog ? day(p.dialog.last) : '—'), num: true },
+    { key: 'groups', label: 'Groups', type: 'num', value: (p) => p.chats.length, show: (p) => String(p.chats.length), num: true },
+    { key: 'messages', label: 'Messages', type: 'num', value: (p) => p.chats.reduce((s, r) => s + r.count, 0), show: (p) => String(p.chats.reduce((s, r) => s + r.count, 0)), num: true },
+    { key: 'last', label: 'Last seen', type: 'date', value: lastSeen, show: (p) => day(lastSeen(p)), num: true },
+    { key: 'links', label: 'Links', type: 'num', value: (p) => p.links.length, show: (p) => String(p.links.length), num: true },
+    // Every group a person is known in by title — named ones they wrote in and the ones shared with the owner.
+    textColumn('where', 'Group titles', (p) => [...new Set([...p.chats.map((r) => r.chat.title), ...((p.common && p.common.chats) || []).map((c) => c.title)])].filter(Boolean).join(' · '), true),
     ...PROFILE,
   ]
   // The filter reads the texts a person published too: «who offers the same» is one word typed here.
   const SEARCHED = PROFILE.filter((c) => ['about', 'channel', 'address', 'intro', 'note', 'phone'].includes(c.key))
   const cell = (c, p) => (c.private && prefs.hideNames ? '—' : c.show(p))
+
+  // ---- filters: the table's, and the graph's lens ------------------------------------------------------------------
+
+  // One filter per column, by the column's kind: text — contains (a lone * means «filled in»); a number — at
+  // least; a date — on or after; a flag — yes or no. A person passes when every filter and the search box agree.
+  // The same set of people is what the graph draws: a filter typed here is a lens there.
+  const FILTERS = {
+    text: (c, v) => {
+      const needle = v.trim().toLocaleLowerCase()
+      if (!needle) return null
+      return needle === '*' ? (p) => c.show(p) !== '—' && c.show(p) !== '' : (p) => c.show(p).toLocaleLowerCase().includes(needle)
+    },
+    num: (c, v) => (v === '' || Number.isNaN(Number(v)) ? null : (p) => c.value(p) >= Number(v)),
+    date: (c, v) => {
+      const since = v ? Date.parse(`${v}T00:00:00`) / 1000 : NaN
+      return Number.isNaN(since) ? null : (p) => c.value(p) >= since
+    },
+    flag: (c, v) => (v === 'yes' ? (p) => !!c.value(p) : v === 'no' ? (p) => !c.value(p) : null),
+  }
+  function activeFilters() {
+    const tests = []
+    for (const c of COLUMNS) {
+      const make = FILTERS[c.type]
+      const test = make && state.filters[c.key] !== undefined ? make(c, state.filters[c.key]) : null
+      if (test) tests.push(test)
+    }
+    const needle = state.filter.trim().toLocaleLowerCase()
+    if (needle) tests.push((p) => personName(p).toLocaleLowerCase().includes(needle) || (!prefs.hideNames && ((p.username || '').toLocaleLowerCase().includes(needle) || SEARCHED.some((c) => c.value(p).includes(needle)))))
+    return tests
+  }
+  const passing = (people, tests) => people.filter((p) => tests.every((t) => t(p)))
+  // The graph's lens: ids of the people who pass, or null when nothing is filtered.
+  function lens() {
+    const tests = activeFilters()
+    return tests.length ? new Set(passing([...model.people.values()], tests).map((p) => p.id)) : null
+  }
+  function clearFilters() {
+    state.filters = {}
+    state.filter = ''
+    filterInput.value = ''
+    for (const input of filterRow.querySelectorAll('input, select')) input.value = ''
+    render()
+  }
 
   const filterInput = el('input', {
     class: 'filter',
@@ -383,23 +433,46 @@
       renderRows()
     },
   })
+  // Built once and kept: re-making an input on every keystroke would take the cursor out of it.
+  const filterRow = el('tr', { class: 'filters' }, COLUMNS.map((c) => {
+    const set = (e) => {
+      state.filters[c.key] = e.target.value
+      renderRows()
+    }
+    const label = `Filter: ${c.label}`
+    const input =
+      c.type === 'flag' ? el('select', { 'aria-label': label, onchange: set }, [el('option', { value: '', text: 'any' }), el('option', { value: 'yes', text: 'yes' }), el('option', { value: 'no', text: 'no' })])
+      : c.type === 'num' ? el('input', { type: 'number', min: '0', placeholder: '≥', 'aria-label': label, oninput: set })
+      : c.type === 'date' ? el('input', { type: 'date', title: 'on or after', 'aria-label': label, oninput: set })
+      : c.type === 'text' ? el('input', { type: 'search', placeholder: 'contains · *', title: 'contains this text; * — filled in', 'aria-label': label, oninput: set })
+      : null
+    return el('th', {}, input ? [input] : [])
+  }))
+  const headRow = el('tr')
   const tableCount = el('span', { class: 'muted' })
   const tbody = el('tbody')
   const thead = el('thead')
   tableHost.append(el('div', { class: 'table-tools' }, [filterInput, tableCount]), el('div', { class: 'table-scroll' }, [el('table', {}, [thead, tbody])]))
 
+  function showClear() {
+    const count = activeFilters().length
+    clearButton.hidden = count === 0
+    clearButton.textContent = `Clear ${plural(count, 'filter', 'filters')}`
+  }
+
   function renderRows() {
     const column = COLUMNS.find((c) => c.key === state.sort.key)
-    const needle = state.filter.trim().toLocaleLowerCase()
     const people = shownPeople()
-    const rows = people.filter((p) => !needle || personName(p).toLocaleLowerCase().includes(needle) || (!prefs.hideNames && ((p.username || '').toLocaleLowerCase().includes(needle) || SEARCHED.some((c) => c.value(p).includes(needle)))))
+    const tests = activeFilters()
+    const rows = passing(people, tests)
+    showClear()
     rows.sort((a, b) => {
       const x = column.value(a)
       const y = column.value(b)
       return (x < y ? -1 : x > y ? 1 : a.id - b.id) * state.sort.dir // with names hidden a private column still sorts: the order alone names nobody
     })
-    thead.replaceChildren(
-      el('tr', {}, COLUMNS.map((c) => {
+    headRow.replaceChildren(
+      ...COLUMNS.map((c) => {
         const active = c.key === state.sort.key
         return el('th', { class: c.num ? 'num' : '', 'aria-sort': active ? (state.sort.dir > 0 ? 'ascending' : 'descending') : null }, [
           el('button', {
@@ -412,20 +485,22 @@
             },
           }),
         ])
-      })),
+      }),
     )
+    if (!thead.firstChild) thead.append(headRow, filterRow)
     tbody.replaceChildren(
       ...rows.map((p) =>
         el('tr', { tabindex: 0, onclick: () => navigate({ type: 'user', id: p.id }), onkeydown: (e) => e.key === 'Enter' && navigate({ type: 'user', id: p.id }) }, COLUMNS.map((c) => el('td', { class: (c.num ? 'num' : '') + (c.wide ? ' wide' : ''), text: cell(c, p) }))),
       ),
     )
-    tableCount.textContent = rows.length === people.length ? plural(people.length, 'person', 'people') : `${rows.length} of ${people.length}`
+    tableCount.textContent = rows.length === people.length ? plural(people.length, 'person', 'people') : `${rows.length} of ${people.length} — the graph shows the same people`
   }
 
   // ---- render ------------------------------------------------------------------------------------------------------------------
 
   function render() {
     const center = current()
+    const only = lens()
     const neighborhood = V.getNeighborhood(center, model, {
       includeBots: prefs.includeBots,
       onlyIntersections: prefs.onlyIntersections,
@@ -433,6 +508,7 @@
       maxSharedMembers: prefs.largeShared ? null : V.DEFAULTS.maxSharedMembers,
       chats: state.chats,
       hideNames: prefs.hideNames,
+      only,
     })
     state.layoutMode = V.layoutModeFor(neighborhood, state.layoutMode)
     // A photo takes the place of the initials.
@@ -453,11 +529,12 @@
 
     const people = neighborhood.nodes.filter((n) => n.kind === 'user').length
     const hidden = prefs.collapse && !state.expanded ? neighborhood.meta.hiddenCount : 0
-    hint.textContent = neighborhood.nodes.length === 0 ? 'Nothing to show with these switches.' : `${plural(people, 'person', 'people')} shown` + (hidden ? ` · ${hidden} more behind «+ ${hidden}»` : '')
+    hint.textContent = neighborhood.nodes.length === 0 ? 'Nothing to show with these switches.' : `${plural(people, 'person', 'people')} shown` + (only ? ` · lens: ${plural(activeFilters().length, 'filter', 'filters')} from the People table` : '') + (hidden ? ` · ${hidden} more behind «+ ${hidden}»` : '')
 
     renderCard(neighborhood)
     renderControls()
     if (!onGraph) renderRows()
+    showClear()
   }
 
   document.addEventListener('keydown', (e) => {
