@@ -47,7 +47,7 @@ from datetime import datetime
 from pathlib import Path
 
 from tg_tool import cli  # noqa: E402
-from tg_tool.paths import ROOT, cfg, path  # noqa: E402
+from tg_tool.paths import BOT_CMD, ROOT, SETTINGS, cfg, path  # noqa: E402
 
 KINDS = ("forward", "own", "group", "payment", "profile")
 
@@ -399,17 +399,17 @@ def pull_notes(a, bp):
     """Plain `tg-tool bot pull` with `bot_notes`: take the items, write notes, delete from the server what is written."""
     if not bp.plaintext() and not bp.KEY.is_file():
         cli.fail(f"no private key {bp.KEY}: the bot's items cannot be read without it",
-                 hint="tg-tool bot keys creates a pair; the bot must then be deployed with that certificate", args=a)
+                 hint=f"{BOT_CMD} keys creates a pair; the bot must then be deployed with that certificate", args=a)
     folder = path("bot_notes", "templates")
     try:
         load_templates(folder)
     except TemplateError as e:
-        cli.fail(f"bot_notes: {e}", hint="bot_notes in tg-tool.yaml names the folder of the bot's note templates "
+        cli.fail(f"bot_notes: {e}", hint=f"bot_notes in {SETTINGS} names the folder of the bot's note templates "
                  "(tg_tool/bot/notes.py lists them)", code=cli.USAGE, args=a)
     try:
         blobs = bp.fetch()
     except SystemExit as e:
-        cli.fail(str(e.code), hint="check bot_host, bot_key and bot_dir in tg-tool.yaml", args=a)
+        cli.fail(str(e.code), hint=f"check bot_host, bot_key and bot_dir in {SETTINGS}", args=a)
     items, failed = [], []
     for n in sorted(x for x in blobs if x.endswith(".json.cms")):
         try:

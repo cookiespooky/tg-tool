@@ -7,6 +7,11 @@ import sys
 from pathlib import Path
 
 CONFIG_NAME = "tg-tool.yaml"
+# A program that runs tg-tool under its own name (it passes the settings as TG_TOOL_CONFIG_JSON) says how messages
+# should call the settings file and the two commands, so a hint names what its user really types.
+SETTINGS = os.environ.get("TG_TOOL_SETTINGS_NAME") or CONFIG_NAME
+BOT_CMD = os.environ.get("TG_TOOL_BOT_COMMAND") or "tg-tool bot"
+ACCOUNT_CMD = os.environ.get("TG_TOOL_ACCOUNT_COMMAND") or "tg-tool account"
 
 
 def _parse(text):
@@ -51,7 +56,7 @@ CONF = Path(os.path.expanduser(os.environ.get("TG_TOOL_CONF", str(Path.home() / 
 def path(key, default=None):
     value = cfg.get(key, default)
     if value is None:
-        print(f"error: {key} is not configured\nhint: add {key}: <path> to {CONFIG_NAME}", file=sys.stderr)
+        print(f"error: {key} is not configured\nhint: add {key}: <path> to {SETTINGS}", file=sys.stderr)
         raise SystemExit(2)
     if isinstance(value, list):
         value = value[0]

@@ -115,7 +115,8 @@ with ` #`. Relative paths count from the storage folder. Every key is optional.
 | `PROXY` | `http://host:port` or `socks5://[user:pass@]host:port` where Telegram is blocked; needs `[proxy]` |
 
 The owner's key pair lives in `~/.config/tg-tool/bot/` (`tg-tool bot keys`). Environment variables move the defaults:
-`TG_TOOL_ROOT` (the storage folder), `TG_TOOL_CONF` (the secrets folder), `TG_TOOL_STATE` (the state folder). The bot
+`TG_TOOL_ROOT` (the storage folder), `TG_TOOL_CONF` (the secrets folder), `TG_TOOL_STATE` (the state folder). A program that runs tg-tool under its own name sets `TG_TOOL_SETTINGS_NAME`,
+`TG_TOOL_BOT_COMMAND` and `TG_TOOL_ACCOUNT_COMMAND`, and messages name its settings file and commands. The bot
 itself takes only environment variables — `TOKEN`, `DIR`, `CERT`, `STRINGS`, `ALLOW_PLAINTEXT`, `PAIR`; `tg-tool
 bot-server --help` describes them.
 

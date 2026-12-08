@@ -54,7 +54,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from tg_tool.paths import CONF, STATE, ROOT, cfg, env_file, path  # noqa: E402
+from tg_tool.paths import ACCOUNT_CMD, CONF, ROOT, STATE, cfg, env_file, path  # noqa: E402
 from tg_tool import cli, tg_safe  # noqa: E402
 from tg_tool.tg_safe import Budget, Stop  # noqa: E402
 
@@ -171,7 +171,7 @@ def session():
     from telethon.crypto import AuthKey
     from telethon.sessions import MemorySession
     if not SESSION_FILE.exists():
-        sys.exit(f"No session {SESSION_FILE}: run tg-tool account login first")
+        sys.exit(f"No session {SESSION_FILE}: run {ACCOUNT_CMD} login first")
     con = sqlite3.connect(f"file:{SESSION_FILE}?mode=ro", uri=True, timeout=10)
     try:
         dc, addr, port, key = con.execute(
@@ -458,7 +458,7 @@ async def run(args):
     try:
         me = await b.call(lambda: client.get_me())
         if me is None:
-            sys.exit("The session is not authorised: run tg-tool account login again")
+            sys.exit(f"The session is not authorised: run {ACCOUNT_CMD} login again")
         if args.chat:
             hit = lambda out: not any(matches(d, args.chat) for d in out)
         elif CHANNEL and "channel" not in st:
@@ -539,7 +539,7 @@ async def run(args):
                 saved = skipped = None
                 if auto and is_attachment(m):
                     if autosaved >= AUTO_MAX:
-                        skipped = f"limit of {AUTO_MAX} per run — tg-tool account files --chat"
+                        skipped = f"limit of {AUTO_MAX} per run — {ACCOUNT_CMD} files --chat"
                     else:
                         out, mark = await save_media(client, b, m, files_dest, AUTO_FILE_MAX, dry=dry)
                         saved, skipped = (shown_path(out), None) if out else (None, mark)
@@ -586,7 +586,7 @@ def finish(args, result, b):
              if result["dry_run"] else "")
           + f" {b.report()}", file=sys.stderr)
     if result["mark_pending"]:
-        print("After handling: tg-tool account seen", file=sys.stderr)
+        print(f"After handling: {ACCOUNT_CMD} seen", file=sys.stderr)
 
 
 async def files(args):
@@ -603,7 +603,7 @@ async def files(args):
               "limit_reached": False, "dry_run": dry}
     try:
         if await b.call(lambda: client.get_me()) is None:
-            sys.exit("The session is not authorised: run tg-tool account login again")
+            sys.exit(f"The session is not authorised: run {ACCOUNT_CMD} login again")
         dlgs = await dialogs(client, b, now - timedelta(days=MAX_DAYS),
                              lambda out: not any(matches(d, args.chat) for d in out))
         hits = [d for d in dlgs if matches(d, args.chat) and not getattr(d.entity, "monoforum", False)]
@@ -648,7 +648,7 @@ async def files(args):
 
 
 def build_parser():
-    ap = argparse.ArgumentParser(prog="tg-tool account", description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(prog=ACCOUNT_CMD, description=__doc__.split("\n")[0])
     ap.add_argument("cmd", nargs="?", choices=["seen", "login", "files"],
                     help="seen: mark what was shown; login: sign in once; files: save documents of one chat")
     g = ap.add_mutually_exclusive_group()
@@ -678,7 +678,7 @@ def main():
         cli.fail("the personal-account reader needs the telethon package", hint="pip install 'tg-tool[account]'", args=args)
     if args.cmd == "login":
         if cli.dry(args):
-            cli.fail("login has no dry run: it signs in and writes the session", hint="run tg-tool account login without --dry-run",
+            cli.fail("login has no dry run: it signs in and writes the session", hint=f"run {ACCOUNT_CMD} login without --dry-run",
                      code=cli.USAGE, args=args)
         login(args)
     elif args.cmd == "files":

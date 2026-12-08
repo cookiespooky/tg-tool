@@ -49,7 +49,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from tg_tool.paths import CONF, ROOT, STATE, cfg, path  # noqa: E402
+from tg_tool.paths import BOT_CMD, CONF, ROOT, SETTINGS, STATE, cfg, path  # noqa: E402
 from tg_tool import cli  # noqa: E402
 
 KEYS = CONF / "bot"
@@ -57,7 +57,7 @@ KEY, CRT = KEYS / "owner.key", KEYS / "owner.crt"
 # The bot's instance on the server: each owner has their own service, folders and user (the name without hyphens).
 NAME = cfg.get("bot_name") or "tg-tool-bot"
 if not re.fullmatch(r"[a-z][a-z0-9-]{1,40}", NAME):
-    sys.exit(f"bot_name in tg-tool.yaml: lower-case Latin letters, digits and hyphens only — «{NAME}»")
+    sys.exit(f"bot_name in {SETTINGS}: lower-case Latin letters, digits and hyphens only — «{NAME}»")
 RUSER = NAME.replace("-", "")
 REMOTE = cfg.get("bot_dir") or f"/var/lib/{NAME}"
 BATCH_GAP = 5            # seconds between the messages of one forward
@@ -128,7 +128,7 @@ def decrypt(data):
 def ssh_cmd():
     host = cfg.get("bot_host")
     if not host:
-        die("tg-tool.yaml has no bot_host (for example root@server) — where to take the bot's items from")
+        die(f"{SETTINGS} has no bot_host (for example root@server) — where to take the bot's items from")
     cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
     # %C is a hash of the host, port and user: a second storage with another server never reuses this one's connection
     if os.name != "nt":                   # Windows ssh has no connection sharing: "Failed to connect to new control master"
@@ -328,11 +328,11 @@ def store(item, blobs):
 def pull_json(a):
     if not plaintext() and not KEY.is_file():
         cli.fail(f"no private key {KEY}: the bot's items cannot be read without it",
-                 hint="tg-tool bot keys creates a pair; the bot must then be deployed with that certificate", args=a)
+                 hint=f"{BOT_CMD} keys creates a pair; the bot must then be deployed with that certificate", args=a)
     try:
         blobs = fetch()
     except SystemExit as e:                              # remote() and ssh_cmd() stop with a message
-        cli.fail(str(e.code), hint="check bot_host, bot_key and bot_dir in tg-tool.yaml", args=a)
+        cli.fail(str(e.code), hint=f"check bot_host, bot_key and bot_dir in {SETTINGS}", args=a)
     fresh_items, failed = [], []
     for n in sorted(x for x in blobs if x.endswith(".json.cms")):
         try:
@@ -373,7 +373,7 @@ def pull_json(a):
         text = f"Bot: {d['new']} new" + (" (dry run: nothing stored or deleted)" if d["dry_run"] else "") + \
             f", {d['waiting']} to review" + (" — " + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items())) if kinds else "")
         text += "".join(f"\n! {f['id']}: {f['error']} — left on the server" for f in d["failed"])
-        return text + ("\nafter review: tg-tool bot seen" if d["mark_pending"] else "")
+        return text + (f"\nafter review: {BOT_CMD} seen" if d["mark_pending"] else "")
     cli.emit(a, data, summary)
     if failed and not records:
         sys.exit(cli.FAILED)
@@ -650,9 +650,9 @@ def send(chat, text, a, paths=()):
     name = (chat or "").strip()
     files = attachments(paths)
     if not name or not (text or files):
-        die('usage: tg-tool bot send "<chat>" "<text>" [--file path] (text «-» — from standard input)')
+        die(f'usage: {BOT_CMD} send "<chat>" "<text>" [--file path] (text «-» — from standard input)')
     if name.lower() not in SEND:
-        die(f"«{name}» is not in bot_send_chats in tg-tool.yaml — the bot does not write there" +
+        die(f"«{name}» is not in bot_send_chats in {SETTINGS} — the bot does not write there" +
             (f" (allowed: {', '.join(sorted(cfg.get('bot_send_chats') or []))})" if SEND else " (the list is empty)"))
     ids = [cid for cid, title in server_chats().items() if str(title).strip().lower() == name.lower()]
     if len(ids) != 1:
@@ -677,7 +677,7 @@ def send(chat, text, a, paths=()):
 
 
 def build_parser():
-    ap = argparse.ArgumentParser(prog="tg-tool bot", description="items received by the intake bot")
+    ap = argparse.ArgumentParser(prog=BOT_CMD, description="items received by the intake bot")
     ap.add_argument("cmd", choices=["pull", "seen", "status", "say", "send", "keys", "answer"],
                     help="pull — take new items; seen — after review; status; say <text> — to the owner; "
                          "send <chat> <text> — to a group from bot_send_chats; answer — commands in work chats; keys — the key pair")
@@ -700,7 +700,7 @@ def main():
     a.text = " ".join(a.args)
     if a.cmd == "pull" and a.notes:
         if not cfg.get("bot_notes"):
-            cli.fail("pull --notes needs bot_notes in tg-tool.yaml", hint="without it use pull --json: the items for the model",
+            cli.fail(f"pull --notes needs bot_notes in {SETTINGS}", hint="without it use pull --json: the items for the model",
                      code=cli.USAGE, args=a)
         from tg_tool.bot import notes
         notes.pull_notes(a, sys.modules[__name__])
