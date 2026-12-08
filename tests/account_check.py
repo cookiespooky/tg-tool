@@ -54,8 +54,9 @@ if have_socks:
           == ("socks5", "127.0.0.1", port, True, "u@x", "p:w"))
 else:
     check("no python-socks — a clear refusal", "python-socks" in str(proxy_for(f"http://127.0.0.1:{port}")))
-with contextlib.redirect_stderr(io.StringIO()):
-    check("proxy does not answer — direct", proxy_for(f"http://127.0.0.1:{dead_port}") is None)
+if have_socks:                              # without python-socks the refusal comes before the proxy is tried
+    with contextlib.redirect_stderr(io.StringIO()):
+        check("proxy does not answer — direct", proxy_for(f"http://127.0.0.1:{dead_port}") is None)
 srv.close()
 check("no port — refusal", str(proxy_for("http://127.0.0.1")).startswith("exit:"))
 check("foreign scheme — refusal", str(proxy_for("ftp://127.0.0.1:21")).startswith("exit:"))
