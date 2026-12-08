@@ -2,11 +2,13 @@ from pathlib import Path
 
 from setuptools import find_packages, setup
 
+README = Path(__file__).with_name("README.md")
+
 setup(
     name="tg-tool",
     version="0.1.0",
     description="Safe Telegram intake bot and read-only personal account tool",
-    long_description=Path(__file__).with_name("README.md").read_text(encoding="utf-8"),
+    long_description=README.read_text(encoding="utf-8") if README.is_file() else "",
     long_description_content_type="text/markdown",
     author="Anton Lozhkin",
     license="MIT",
