@@ -57,6 +57,8 @@
     nodeSizeSpread: 15,
     centerNodeSize: 24,
     labelSize: 12,
+    // On-screen radius below which a node loses its caption.
+    labelMinNodeSize: 4,
     initialsMinSize: 11,
     hoverFadeMs: 100,
     nodeFadeMs: 100,

@@ -23,7 +23,7 @@
 
   // The simulation's heat at which a changed view is framed: once when it has mostly settled, so the reader is not
   // left looking at half of it, and once more when it has stopped spreading.
-  const FIT_AT_ALPHA = [0.08, 0.012]
+  const FIT_AT_ALPHA = [0.08, 0.012, 0.002]
 
   // ---- node size: rank, not raw weight -----------------------------------------------------------------------
 
@@ -292,6 +292,15 @@
     const sigma = new Sigma(graph, container, {
       renderLabels: true,
       zoomingRatio: settings.zoomStep,
+      // A node's size is a length in the layout's own space, like the distance between two nodes: zooming out
+      // shrinks both by the same factor, so a wide view stays a field of separate dots instead of closing into a
+      // lump. Sigma's default (sizes in screen pixels, softened by a square root) keeps nodes large as the space
+      // between them shrinks. The same number feeds the collision radius, so what the physics keeps apart is what
+      // is drawn.
+      itemSizesReference: 'positions',
+      zoomToSizeRatioFunction: (ratio) => ratio,
+      // Small nodes of a wide view keep their captions until they are dots; Sigma's label grid thins them out.
+      labelRenderedSizeThreshold: settings.labelMinNodeSize,
       labelColor: { color: COLORS.label },
       labelSize: settings.labelSize,
       labelFont: theme.font,
@@ -496,15 +505,16 @@
         // Room for the caption: it hangs under the node and is wider than it.
         minX = Math.min(minX, p.x - 60)
         maxX = Math.max(maxX, p.x + 60)
-        minY = Math.min(minY, p.y - node.size - 12)
-        maxY = Math.max(maxY, p.y + node.size + 28)
+        const radius = sigma.scaleSize(node.size)
+        minY = Math.min(minY, p.y - radius - 12)
+        maxY = Math.max(maxY, p.y + radius + 28)
       }
       const camera = sigma.getCamera()
       const now = camera.getState()
       const ratio = Math.min(Math.max(now.ratio * Math.max((maxX - minX) / width, (maxY - minY) / height), 0.45), 6)
       const center = sigma.viewportToFramedGraph({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 })
       // A nudge too small to notice is only a twitch.
-      if (Math.abs(ratio - now.ratio) / now.ratio < 0.06 && Math.hypot(center.x - now.x, center.y - now.y) < 0.02 * now.ratio) return
+      if (Math.abs(ratio - now.ratio) / now.ratio < 0.02 && Math.hypot(center.x - now.x, center.y - now.y) < 0.01 * now.ratio) return
       camera.animate({ x: center.x, y: center.y, ratio }, { duration: 250 })
     }
 
@@ -675,6 +685,10 @@
         }
         structureChanged = true
       }
+
+      // The pointer was on a node that this view no longer has (a click on it opened another view). Sigma reports
+      // leaving a node only on the next pointer move, so until then the whole new view would stay dimmed.
+      if (hoverNode && !newIds.has(hoverNode)) hoverActive = false
 
       anchors = computeAnchors(neighborhood)
 
