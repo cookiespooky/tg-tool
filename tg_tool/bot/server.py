@@ -28,7 +28,7 @@ What it does and does not do:
   for the profile (`getChat`) — once a week per person, encrypted the same way; `tg-tool bot pull` puts it into
   `contacts/telegram/`.
 - The words it writes to people come from `strings.json` next to it — the vault's language, put there by the deploy
-  (`the configured strings file`); without the file, the core's English dictionary.
+  (`the configured strings file`); without the file, the package's English dictionary.
 
 Pairing the owner: the deploy puts the hash of a one-time code into the state; whoever first sends the bot
 `/pair <code>` becomes the owner, and the code is spent.
@@ -76,7 +76,7 @@ INBOX, OUTBOX, STATE = DIR / "inbox", DIR / "outbox", DIR / "state.json"
 
 def _strings():
     """The words the bot writes to people, in the owner's language: STRINGS, else strings.json next to the bot (the
-    deploy puts the vault's merged dictionary there), else the core's English dictionary in a checkout."""
+    deploy puts the storage's dictionary there), else the package's English dictionary."""
     here = Path(__file__).resolve().parent
     for p in (os.environ.get("STRINGS"), here / "strings.json", here.parent.parent / "locales" / "en.json"):
         try:

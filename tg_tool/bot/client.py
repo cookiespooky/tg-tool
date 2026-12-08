@@ -4,7 +4,7 @@
 The bot (`tg_tool/bot/server.py`) runs on a server (or on this machine) and takes what the owner forwards to it and
 the messages of the groups the owner added it to. Everything it took lies there encrypted to a key whose private half
 is only here, in `~/.config/tg-tool/bot/`. This command is the only place where it is read. It writes no notes
-(docs/contract.md): the model does, in the vault's language.
+by itself: the model or the configured templates do that in the storage's language.
 
     tg-tool bot pull --json     # take what waits on the server into STATE/bot/, delete it there, return every item
                                # not yet marked seen (`new: true` — taken by this run); files go to STATE/bot/files/
@@ -16,25 +16,23 @@ is only here, in `~/.config/tg-tool/bot/`. This command is the only place where 
     tg-tool bot say "text" --file a.pdf                       # a file to the owner; the text may be empty ("")
     tg-tool bot send "<chat>" "text"   # show what would go to a group; with --yes send it. Only chats from bot_send_chats
     tg-tool bot send "<chat>" "text" --file a.pdf --file b.xlsx   # the same with files (documents, up to 50 MB each)
-    tg-tool bot answer          # answer commands in work chats (/tasks); on a schedule — bot_launchd.sh
+    tg-tool bot answer          # answer configured commands in work chats; run it from a scheduler
     tg-tool bot keys            # make the key pair if there is none, and show the certificate's path
 
 `--answer` also replies to commands in work chats (it sends through the bot, so only with the flag); `--raw` adds
-Telegram's original message to each item. Plain `pull` in a vault that sets `bot_notes` (a folder of note templates)
+Telegram's original message to each item. Plain `pull` in a storage that sets `bot_notes` (a folder of note templates)
 writes notes by those templates and deletes from the server what it wrote (`tg_tool/bot/notes.py`; `--dry-run`
-names the notes and writes nothing). A vault without it runs `contrib/ru/bot-notes/` where that is in the tree (the
-owner's vaults until they move), otherwise plain `pull` is `pull --json`. `pull --notes --json` is the plain `pull`
-of a `bot_notes` vault with its result as JSON (the notes and profiles written, the items that failed) — what
+names the notes and writes nothing). Without it, plain `pull` is `pull --json`. `pull --notes --json` is the plain `pull`
+of a `bot_notes` storage with its result as JSON (the notes and profiles written, the items that failed) — what
 the configured collector runs there, so the bot's items become notes as before instead of waiting in STATE.
 
-Commands in work chats (`work_chats` in tg-tool.yaml; not in groups with clients — they would see the tasks): `/tasks`
-(and the vault's word for it, `bot.command.tasks` in its dictionary) — the open tasks and questions in `tasks/`
-addressed to whoever asked; `/help` — what the bot can do. Who asked is found by the Telegram profile note in
-`contacts/telegram/` with a `person:` key (the owner by the bot's mark). The answer goes through the server's
-`outbox/` as a `.json` file; the bot sends it only to a group on its list. `answer` takes only metadata from the
-server and deletes nothing there; what was answered is kept in STATE (`bot_answered.json`) and not answered again.
+Commands in work chats are defined by `bot_commands` in `tg-tool.yaml`. Each one names its allowed chats and either
+fixed reply text or a program that receives the sender, chat, arguments and original message as JSON on stdin. The
+answer goes through the server's `outbox/` as a `.json` file; the bot sends it only to a group on its list. `answer`
+takes only metadata from the server and deletes nothing there; attempted messages are kept in STATE
+(`bot_answered.json`) and not answered again.
 
-Settings in the vault's `tg-tool.yaml`: `bot_host: root@server`, `bot_key: ~/.ssh/key` (optional),
+Settings in the storage's `tg-tool.yaml`: `bot_host: root@server`, `bot_key: ~/.ssh/key` (optional),
 `bot_name: tg-tool-bot-name` — a second bot on the same server (optional; default `tg-tool-bot`),
 `bot_dir` — the bot state directory. With `bot_host` it is a server path; without `bot_host` it is a local path and
 the command reads `<bot_dir>/inbox` on this computer. For tests only, `TG_TOOL_BOT_LOCAL=/path/to/inbox` remains available.
@@ -179,7 +177,7 @@ def remove(names):
     remote(f"cd {REMOTE}/inbox && xargs rm -f --", "\n".join(names).encode())
 
 
-# --- shared with the note writers (botnotes, contrib/ru/bot-notes) -----------
+# --- shared with the template note writer -----------------------------------
 
 def text_of(m):
     return (m.get("text") or m.get("caption") or "").strip()
@@ -422,7 +420,9 @@ def command_specs():
 
 
 def command_match(text, specs):
-    first, _, tail = (text or "").strip().partition(" ")
+    parts = (text or "").strip().split(None, 1)
+    first = parts[0] if parts else ""
+    tail = parts[1] if len(parts) == 2 else ""
     word = first.lstrip("/").split("@", 1)[0].lower()
     if not first.startswith("/"):
         return None, ""
@@ -439,7 +439,8 @@ def command_payload(item, tail):
     message = item.get("message") or {}
     user = message.get("from") or {}
     return {
-        "sender": {key: user.get(key) for key in ("id", "first_name", "last_name", "username")},
+        "sender": {**{key: user.get(key) for key in ("id", "first_name", "last_name", "username")},
+                   "is_owner": bool(item.get("from_owner"))},
         "chat": message.get("chat") or {},
         "arguments": tail,
         "message": message,
@@ -455,10 +456,11 @@ def command_reply(spec, item, tail, available):
     program = spec.get("program")
     if not isinstance(program, list) or not program or not all(isinstance(x, str) for x in program):
         raise RuntimeError(f"/{spec.get('name', '?')}: set text or program as an argument list")
+    program = [sys.executable if value == "{python}" else value for value in program]
     try:
         result = subprocess.run(program, input=json.dumps(command_payload(item, tail), ensure_ascii=False),
                                 capture_output=True, text=True, encoding="utf-8",
-                                timeout=float(spec.get("timeout", 10)), shell=False)
+                                timeout=float(spec.get("timeout", 10)), shell=False, cwd=VAULT)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"/{spec.get('name', '?')}: {exc}") from exc
     if result.returncode:
@@ -496,15 +498,17 @@ def answer_items(items, dry_run=False):
         if i.get("kind") != "group" or not spec or i["_name"] in done:
             continue
         title = (chat.get("title") or "").strip().lower()
-        allowed = {str(value).strip().lower() for value in (spec.get("chats") or [])}
-        if title not in allowed:
-            continue
         available = [row for row in specs if title in {str(v).strip().lower() for v in (row.get("chats") or [])}]
+        builtin_help = spec.get("name") == "help" and "text" not in spec and "program" not in spec
+        allowed = {str(value).strip().lower() for value in (spec.get("chats") or [])}
+        if (builtin_help and not available) or (not builtin_help and title not in allowed):
+            continue
         try:
             text = command_reply(spec, i, tail, available)
         except RuntimeError as exc:
             failed.append(str(exc))
             print(f"command error: {exc}", file=sys.stderr)
+            done.add(i["_name"])
             continue
         if not dry_run:
             put_outbox(f"{int(time.time() * 1000)}_{i['update_id']}.json",

@@ -9,7 +9,7 @@ Wants=network-online.target
 User=@USER@
 Group=@USER@
 EnvironmentFile=/etc/@NAME@/env
-Environment=DIR=/var/lib/@NAME@ CERT=/etc/@NAME@/owner.crt PYTHONUNBUFFERED=1
+Environment=DIR=/var/lib/@NAME@ CERT=/etc/@NAME@/owner.crt STRINGS=/opt/@NAME@/strings.json PYTHONUNBUFFERED=1
 ExecStart=/opt/@NAME@/venv/bin/tg-tool bot-server
 Restart=always
 RestartSec=10

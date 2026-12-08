@@ -11,7 +11,7 @@ The rules kept:
 import asyncio, json, random, sys, time
 from pathlib import Path
 
-# The ban file is shared per account. tg.py decides where it lies (TG_STATE in telegram.env) and sets it here before
+# The ban file is shared per account. account.py decides where it lies (TG_STATE in telegram.env) and sets it here before
 # the first request: if another project uses the same account, both must look at one file.
 STATE = Path.home() / ".config" / "tg-tool" / "tg_state.json"
 

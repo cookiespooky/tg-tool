@@ -14,12 +14,22 @@ Requires Python 3.10 or newer.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e .
+source .venv/bin/activate
 cp -R examples my-telegram
 cd my-telegram
 tg-tool bot status
 ```
 
-On Windows use `.venv\Scripts\python -m pip install -e .` and `.venv\Scripts\tg-tool`.
+On Windows, from the repository root:
+
+```powershell
+py -3.10 -m venv .venv
+.venv\Scripts\python -m pip install -e .
+.venv\Scripts\Activate.ps1
+Copy-Item -Recurse examples my-telegram
+Set-Location my-telegram
+tg-tool bot status
+```
 
 Settings live in `tg-tool.yaml`; state defaults to `.tg-tool/state`; secrets live outside it in `~/.config/tg-tool/`. Start with [AI-SETUP.md](AI-SETUP.md).
 
@@ -35,9 +45,28 @@ tg-tool account --json --dry-run
 tg-tool account seen --dry-run --json
 ```
 
-Bot commands are defined in `commands.json`. A reply is either fixed `text` or a `program` argument list. Programs receive one JSON object on stdin and never receive message text through a shell or command-line argument. They have a timeout and reply-length limit. `/help` is assembled from the commands allowed in that chat. Replies are recorded so each message is answered once.
+Bot commands are defined in `commands.json`. A reply is either fixed `text` or a `program` argument list. A relative
+program or script path is resolved from the storage folder containing `tg-tool.yaml`; use the exact `{python}` item
+for the current cross-platform Python interpreter, as in the included `command_status.py` example. Programs receive
+one JSON object on stdin and never receive message text through a shell or command-line argument:
+
+```json
+{
+  "sender": {"id": 7, "first_name": "Example", "last_name": null, "username": "example", "is_owner": false},
+  "chat": {"id": -100, "title": "Example team"},
+  "arguments": "text after the command",
+  "message": {"message_id": 1, "text": "/status text after the command"}
+}
+```
+
+Programs have a timeout and reply-length limit. Built-in `/help` and `/start` list described commands allowed in the
+current chat; they stay silent where no command is allowed. A configured `help` command replaces the built-in one.
+Every message gets one attempt: a failed or timed-out program is logged once and is not retried on the next schedule.
 
 The bundled server keeps the existing encrypted `.json.cms`/`.bin.cms` inbox format. Plaintext mode (`ALLOW_PLAINTEXT=1`, `bot_encryption: none`) is for local use only.
+Server deployment examples are `examples/deploy-bot.sh` and `schedulers/tg-tool-bot.service`; the deployment needs
+the public owner certificate and a `STRINGS` JSON file, never the private key. Command schedulers are included for
+macOS and Windows.
 
 ## Safety
 

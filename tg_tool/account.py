@@ -88,7 +88,7 @@ WORK_CHATS = [str(c).lower() for c in (cfg.get("work_chats") or [])]
 def creds():
     if not (ENV.get("API_ID") and ENV.get("API_HASH")):
         sys.exit(f"No API_ID and API_HASH in {CONF / 'telegram.env'}. Get them at https://my.telegram.org -> "
-                 "API development tools -> create an application. The file format is in the header of tg.py.")
+                 "API development tools -> create an application. The file format is documented in README.md.")
     return int(ENV["API_ID"]), ENV["API_HASH"]
 
 

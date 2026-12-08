@@ -1,4 +1,4 @@
-"""The command contract every core tool follows (docs/contract.md).
+"""The shared command-line output contract used by tg-tool.
 
 - `--json` prints data with English keys to stdout; without it, a short English summary.
 - Errors go to stderr with a hint on what to pass instead, and a non-zero exit code.
@@ -12,7 +12,7 @@ Usage in a tool:
     args = p.parse_args()
     ...
     cli.emit(args, {'tasks': rows}, lambda d: f"{len(d['tasks'])} open tasks")
-    cli.fail('no such note: x.md', hint='pass a path relative to the vault root', args=args)
+    cli.fail('no such file: x.md', hint='pass a path relative to the storage root', args=args)
 """
 import json
 import sys
