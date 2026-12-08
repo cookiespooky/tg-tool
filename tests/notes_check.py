@@ -61,7 +61,7 @@ tpl.mkdir()
 (tpl / "profile.md").write_text("---\ntype: x\n---\n", encoding="utf-8", newline='\n')
 w = botnotes.Writer(tpl, {}, lambda b: b)
 check("leads outside the storage" in fails(w.target, "own", {}), "a file part that leads outside the storage is refused")
-check("no file.payment" in fails(w.target, "payment", {}), "a kind with no file part is refused")
+check("no file.event" in fails(w.target, "event", {}), "a kind with no file part is refused")
 check("no template group.md" in fails(w.note, "group", {}), "a kind with no note template is refused")
 check("holds {{tg_id}}" in fails(w.profile, {"user": {"id": 1}, "received": 0}, lambda p: {}),
       "a profile template with no property for tg_id is refused: the person could not be found again")

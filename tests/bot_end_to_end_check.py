@@ -366,6 +366,20 @@ def main():
         f.write("bot_notes: templates/bot\n")
     tenv = {**env, "TG_TOOL_ROOT": str(storage3), "TG_TOOL_BOT_LOCAL": str(srv3 / "inbox")}
     md_before = sorted(storage3.rglob("*.md"))
+    unknown_dir = tmp / "server-unknown" / "inbox"
+    unknown_dir.mkdir(parents=True)
+    unknown_file = unknown_dir / "unknown.json.cms"
+    enc = subprocess.run(
+        ["openssl", "cms", "-encrypt", "-binary", "-aes-256-cbc", "-outform", "DER", "-out", str(unknown_file),
+         str(conf / "bot" / "owner.crt")],
+        input=json.dumps({"kind": "external-event", "received": 1}).encode(), capture_output=True)
+    uenv = {**tenv, "TG_TOOL_BOT_LOCAL": str(unknown_dir)}
+    unknown_json = subprocess.run(pull + ["pull", "--json"], env=uenv, capture_output=True, text=True, encoding="utf-8")
+    unknown_notes = subprocess.run(pull + ["pull"], env=uenv, capture_output=True, text=True, encoding="utf-8")
+    ok(enc.returncode == 0 and unknown_json.returncode != 0 and unknown_notes.returncode == 0
+       and len(json.loads(unknown_json.stdout or "{}").get("failed", [])) == 1
+       and unknown_file.is_file() and "unknown item kind" in unknown_notes.stderr,
+       "an unknown inbox kind is named as failed and left on the server in JSON and note modes")
     r = subprocess.run(pull + ["pull", "--dry-run", "--json"], env=tenv, capture_output=True, text=True, encoding="utf-8")
     ok(r.returncode == 0 and "items" in json.loads(r.stdout or "{}"), "pull --json stays the items, bot_notes or not")
     r = subprocess.run(pull + ["pull", "--dry-run"], env=tenv, capture_output=True, text=True, encoding="utf-8")

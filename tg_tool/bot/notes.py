@@ -10,15 +10,13 @@ The code adds no word of its own: every word, heading, property name and file na
   forwarded messages; the owner's own text in it is the `task` field (the comment on what was forwarded).
 - `own.md` — the same action with nothing forwarded: what the owner wrote to the bot.
 - `group.md` — a group's messages, one note per group and run.
-- `payment.md` — a payment event, one note per event. The bot makes none: a program of your own may put
-  `{"kind": "payment", "received": <time>, "source": …, "event": {…}, "raw": {…}}` into the inbox the same way.
 - `profile.md` — a Telegram profile, one note per person: found again, in the folder `file.profile` leads to, by
   the property the template fills with `{{tg_id}}`; a new profile updates the fields, an empty answer keeps the known value, `seen_in` accumulates, and
   `person` (set by the review) is kept.
 - `parts.json` — named small templates: the note file names (`file.<kind>`, a path from the storage root), a person
   (`person`), a forward's author and place (`author.<type>`, `place.<type>`, `type` from Telegram's
   `forward_origin`), a message line (`line.forward`, `line.group`), a file (`file.saved`, `file.not_stored`,
-  `file.missing`), the payment title (`payment.title.<event>`, `payment.title.free`, `payment.title`), a profile's
+  `file.missing`), a profile's
   title, birth date and refusal (`profile.title`, `profile.birthdate`, `profile.getchat`), and `untitled` — the
   name part when a title cleans to nothing. A missing part renders empty; a missing note template is an error.
 
@@ -33,8 +31,7 @@ Fields — every note: `at` (Unix time of the first message, or of receipt), `fi
 `forward`: `authors` (list), `places` (list), `written` (time of the earliest original), `count`, `task`,
 `task_files` (list), `has_task` (a task or its files), `lines` (list of rendered `line.forward`), `metadata` (Telegram's messages as JSON). `own`:
 `title` (its first line), `pieces` (list of texts and files). `group`: `chat`, `count`, `lines` (`line.group`),
-`metadata`. `payment`: `event`, `title`, `product`, `amount` (with currency), `currency`, `buyer`, `status`,
-`reason`, `contract`, `provider_time`, `source`, `event_json`. `profile`: `tg_id`, `name`, `username`, `bio`,
+`metadata`. `profile`: `tg_id`, `name`, `username`, `bio`,
 `personal_channel`, `birthdate`, `business_intro`, `person`, `seen_in` (list), `first_seen` (the kept value),
 `received`, `getchat`, `title`. Line parts get `at`, `author` / `from`, `forwarded_from`, `content`; file parts —
 `path`, `kind`, `name`, `reason`.
@@ -49,7 +46,7 @@ from pathlib import Path
 from tg_tool import cli  # noqa: E402
 from tg_tool.paths import BOT_CMD, ROOT, SETTINGS, cfg, path  # noqa: E402
 
-KINDS = ("forward", "own", "group", "payment", "profile")
+KINDS = ("forward", "own", "group", "profile")
 
 
 class TemplateError(Exception):
@@ -294,21 +291,6 @@ class Writer:
                   "lines": lines, "metadata": self.metadata(items)}
         return self.write(self.fresh(self.target("group", fields)), self.note("group", fields))
 
-    def payment(self, item):
-        e = item.get("event") or {}
-        ev = e.get("event") or ""
-        free = ev == "payment.success" and not e.get("amount")
-        title = self.r.part("payment.title.free" if free and "payment.title.free" in self.r.parts else
-                            f"payment.title.{ev}" if f"payment.title.{ev}" in self.r.parts else "payment.title", {})
-        amount = f"{e.get('amount')} {e.get('currency') or ''}".strip() if e.get("amount") is not None else ""
-        fields = {"at": item["received"], "files": self.files.relative_to(ROOT).as_posix(), "event": ev,
-                  "title": title, "product": e.get("product") or "", "amount": amount, "currency": e.get("currency") or "",
-                  "buyer": e.get("email") or "", "status": e.get("status") or "",
-                  "reason": e.get("error") or e.get("reason") or "", "contract": e.get("id") or "",
-                  "provider_time": e.get("at") or "", "source": item.get("source") or "",
-                  "event_json": json.dumps(item.get("raw", {}), ensure_ascii=False, indent=1)}
-        return self.write(self.fresh(self.target("payment", fields)), self.note("payment", fields))
-
     FIELDS = ("name", "username", "bio", "personal_channel", "birthdate", "business_intro", "person", "first_seen",
               "getchat")
 
@@ -370,8 +352,7 @@ def write_notes(items, blobs, decrypt, text_of, read_front, batch_gap, dry=False
     """Notes for decrypted items. Returns (notes, profiles, done items)."""
     w = Writer(path("bot_notes", "templates"), blobs, decrypt, dry=dry)
     profs = [i for i in items if i["kind"] == "profile"]
-    pays = [i for i in items if i["kind"] == "payment"]
-    msgs = sorted((i for i in items if i["kind"] not in ("profile", "payment")),
+    msgs = sorted((i for i in items if i["kind"] != "profile"),
                   key=lambda i: (i["message"].get("date", 0), i["update_id"]))
     made, done, batch = [], [], []
     for i in [i for i in msgs if i["kind"] == "private"] + [None]:
@@ -388,9 +369,6 @@ def write_notes(items, blobs, decrypt, text_of, read_front, batch_gap, dry=False
     for title, its in groups.items():
         made.append(w.group(title, its, text_of))
         done += its
-    for i in sorted(pays, key=lambda i: i["received"]):
-        made.append(w.payment(i))
-        done.append(i)
     seen = [w.profile(i, read_front) for i in sorted(profs, key=lambda i: i["received"])]
     return made, sorted(set(seen)), done + profs
 
@@ -414,6 +392,8 @@ def pull_notes(a, bp):
     for n in sorted(x for x in blobs if x.endswith(".json.cms")):
         try:
             item = json.loads(bp.decrypt(blobs[n]))
+            if item.get("kind") not in ("private", "group", "profile"):
+                raise ValueError(f"unknown item kind {item.get('kind')!r}")
             item["_name"] = n
             items.append(item)
         except (RuntimeError, ValueError) as e:

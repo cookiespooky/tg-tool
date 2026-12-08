@@ -240,6 +240,9 @@ def file_record(item):
             "not_saved": reason}
 
 
+ITEM_KINDS = ("private", "group", "profile")
+
+
 def record(item, new, raw=False):
     """One received item with English keys: what the model reads instead of a note."""
     kind = item.get("kind")
@@ -255,14 +258,6 @@ def record(item, new, raw=False):
             "reply_to": (m.get("reply_to_message") or {}).get("message_id")})
         if raw:
             out["telegram"] = m
-    elif kind == "payment":
-        e = item.get("event") or {}
-        out.update({"source": item.get("source"), "event": e.get("event"), "product": e.get("product"),
-                    "amount": e.get("amount"), "currency": e.get("currency"), "buyer": e.get("email"),
-                    "status": e.get("status"), "reason": e.get("error") or e.get("reason"),
-                    "contract": e.get("id"), "provider_time": e.get("at")})
-        if raw:
-            out["provider"] = item.get("raw")
     elif kind == "profile":
         u, c = item.get("user") or {}, item.get("chat") or {}
         pc, bd = c.get("personal_chat") or {}, c.get("birthdate") or {}
@@ -337,6 +332,8 @@ def pull_json(a):
     for n in sorted(x for x in blobs if x.endswith(".json.cms")):
         try:
             item = json.loads(decrypt(blobs[n]))
+            if item.get("kind") not in ITEM_KINDS:
+                raise ValueError(f"unknown item kind {item.get('kind')!r}")
             item["_name"] = n
             fresh_items.append(item)
         except (RuntimeError, ValueError) as e:

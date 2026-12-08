@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove payment events and templates from the intake bot; unknown inbox item kinds stay on the server and are reported as failed.
+
 - Add `tg-tool graph`: the owner's circle from direct chats and the groups named in `graph_chats` — who wrote where,
   how often and when, read in small resumable portions, with no message text stored. Tables for the assistant
   (`people`, `chats`, `links`, `stats`), shared groups with one person on request (`common`), and links assigned by
