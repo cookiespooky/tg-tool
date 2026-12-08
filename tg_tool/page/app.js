@@ -185,6 +185,14 @@
       parts.push(list(prefs.hideNames ? [[`${plural(p.common.chats.length, 'group', 'groups')}`]] : p.common.chats.map((t) => [t]), 'None.'))
       parts.push(el('p', { class: 'muted', text: `As Telegram answered on ${day(p.common.asked_at)}.` }))
     }
+    if (!prefs.hideNames) {
+      const known = PROFILE.map((c) => [c.label, c.show(p)]).filter(([, v]) => v && v !== '—')
+      if (known.length) {
+        parts.push(heading('Profile'))
+        for (const [k, v] of known) parts.push(row(k, v))
+        if (p.profile && p.profile.asked_at) parts.push(el('p', { class: 'muted', text: `As Telegram answered on ${day(p.profile.asked_at)}.` }))
+      }
+    }
     parts.push(heading(`Assigned links · ${p.links.length}`))
     parts.push(list(p.links.map((l) => linkItem(p, l)), 'None assigned.'))
     return parts
@@ -225,7 +233,7 @@
     if (model.chats.size === 0) {
       parts.push(el('p', { class: 'note', text: 'No groups are named yet. Name the ones that matter in graph_chats and run «graph collect» again: this view will then show who joins which of them.' }))
     }
-    parts.push(el('p', { class: 'muted', text: 'The page holds names, dates and counts — no message text.' }))
+    parts.push(el('p', { class: 'muted', text: 'The page holds names, dates, counts and the profiles that were asked for — no message text.' }))
     return parts
   }
 
@@ -284,6 +292,57 @@
 
   // ---- the table ------------------------------------------------------------------------------------------------------------
 
+  // What `graph profiles` and the dialog list said about a person. Every one of them identifies somebody, so with
+  // names hidden they all read as a dash.
+  const SEEN = { online: 'online', recently: 'recently', lastweek: 'within a week', lastmonth: 'within a month', empty: 'long ago' }
+  const yes = (v) => (v ? 'yes' : '—')
+  const fact = (p, k) => (p.facts ? p.facts[k] : null)
+  const prof = (p, k) => (p.profile ? p.profile[k] : null)
+  const biz = (p, k) => (p.profile && p.profile.business ? p.profile.business[k] : null)
+  const channel = (p) => prof(p, 'channel')
+  const seenRank = (p) => {
+    const s = fact(p, 'seen')
+    if (!s) return 0
+    return s.at || { online: 4e10, recently: 3, lastweek: 2, lastmonth: 1 }[s.kind] || 0
+  }
+  const birthday = (p) => {
+    const b = prof(p, 'birthday')
+    return b ? `${String(b.day).padStart(2, '0')}.${String(b.month).padStart(2, '0')}${b.year ? `.${b.year}` : ''}` : ''
+  }
+  const hours = (p) => {
+    const open = biz(p, 'open')
+    if (!open || !open.length) return ''
+    const clock = (m) => `${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    return open.map(([a, b]) => `${days[Math.floor(a / 1440) % 7]} ${clock(a)}–${clock(b)}`).join(', ') + (biz(p, 'timezone') ? ` (${biz(p, 'timezone')})` : '')
+  }
+  const flags = (p) => [fact(p, 'verified') && 'verified', fact(p, 'scam') && 'scam', fact(p, 'fake') && 'fake', prof(p, 'blocked') && 'blocked by you', fact(p, 'close_friend') && 'close friend'].filter(Boolean).join(', ')
+  const textColumn = (key, label, get, wide) => ({ key, label, wide, private: true, value: (p) => String(get(p) || '').toLocaleLowerCase(), show: (p) => String(get(p) || '—') })
+  const numColumn = (key, label, get) => ({ key, label, num: true, private: true, value: (p) => Number(get(p)) || 0, show: (p) => (get(p) == null ? '—' : String(get(p))) })
+  const flagColumn = (key, label, get) => ({ key, label, private: true, value: (p) => (get(p) ? 1 : 0), show: (p) => yes(get(p)), num: true })
+  const PROFILE = [
+    textColumn('about', 'About', (p) => prof(p, 'about'), true),
+    textColumn('channel', 'Channel', (p) => (channel(p) ? [channel(p).title, channel(p).username ? `@${channel(p).username}` : null].filter(Boolean).join(' · ') : ''), true),
+    numColumn('subscribers', 'Subscribers', (p) => (channel(p) ? channel(p).subscribers : null)),
+    numColumn('shared', 'Shared groups', (p) => (p.profile && !p.profile.error ? p.profile.common_chats_count || 0 : null)),
+    flagColumn('contact', 'In your contacts', (p) => fact(p, 'contact')),
+    flagColumn('mutual', 'Mutual contact', (p) => fact(p, 'mutual_contact')),
+    textColumn('phone', 'Phone', (p) => (fact(p, 'phone') ? `+${fact(p, 'phone')}` : '')),
+    { key: 'seen', label: 'Online', num: true, private: true, value: seenRank, show: (p) => { const s = fact(p, 'seen'); return !s ? '—' : s.at && s.kind !== 'online' ? day(s.at) : SEEN[s.kind] || s.kind } },
+    flagColumn('premium', 'Premium', (p) => fact(p, 'premium')),
+    flagColumn('photo', 'Photo', (p) => fact(p, 'has_photo')),
+    { key: 'birthday', label: 'Birthday', private: true, value: (p) => { const b = prof(p, 'birthday'); return b ? b.month * 100 + b.day : 0 }, show: (p) => birthday(p) || '—', num: true },
+    textColumn('address', 'Business address', (p) => biz(p, 'address'), true),
+    textColumn('hours', 'Business hours', hours, true),
+    textColumn('intro', 'Business intro', (p) => [biz(p, 'intro_title'), biz(p, 'intro')].filter(Boolean).join(' — '), true),
+    textColumn('forward', 'Name on forwards', (p) => prof(p, 'private_forward_name')),
+    textColumn('usernames', 'Other usernames', (p) => (fact(p, 'usernames') || []).filter((u) => u !== p.username).map((u) => `@${u}`).join(' ')),
+    numColumn('gifts', 'Gifts', (p) => prof(p, 'gifts')),
+    textColumn('note', 'Your note', (p) => prof(p, 'note'), true),
+    textColumn('flags', 'Marks', flags),
+    { key: 'asked', label: 'Profile asked', num: true, private: true, value: (p) => (p.profile ? p.profile.asked_at || 0 : 0), show: (p) => (!p.profile ? '—' : p.profile.error ? `refused: ${p.profile.error}` : day(p.profile.asked_at)) },
+  ]
+
   const COLUMNS = [
     { key: 'name', label: 'Name', value: (p) => personName(p).toLocaleLowerCase(), show: (p) => personName(p) },
     { key: 'username', label: 'Username', value: (p) => (prefs.hideNames ? '' : (p.username || '').toLocaleLowerCase()), show: (p) => (prefs.hideNames || !p.username ? '—' : `@${p.username}`) },
@@ -292,13 +351,17 @@
     { key: 'messages', label: 'Messages', value: (p) => p.chats.reduce((s, r) => s + r.count, 0), show: (p) => String(p.chats.reduce((s, r) => s + r.count, 0)), num: true },
     { key: 'last', label: 'Last seen', value: lastSeen, show: (p) => day(lastSeen(p)), num: true },
     { key: 'links', label: 'Links', value: (p) => p.links.length, show: (p) => String(p.links.length), num: true },
+    ...PROFILE,
   ]
+  // The filter reads the texts a person published too: «who offers the same» is one word typed here.
+  const SEARCHED = PROFILE.filter((c) => ['about', 'channel', 'address', 'intro', 'note', 'phone'].includes(c.key))
+  const cell = (c, p) => (c.private && prefs.hideNames ? '—' : c.show(p))
 
   const filterInput = el('input', {
     class: 'filter',
     type: 'search',
-    placeholder: 'Filter by name',
-    'aria-label': 'Filter by name',
+    placeholder: 'Filter by name or profile text',
+    'aria-label': 'Filter by name or profile text',
     oninput: (e) => {
       state.filter = e.target.value
       renderRows()
@@ -313,11 +376,11 @@
     const column = COLUMNS.find((c) => c.key === state.sort.key)
     const needle = state.filter.trim().toLocaleLowerCase()
     const people = shownPeople()
-    const rows = people.filter((p) => !needle || personName(p).toLocaleLowerCase().includes(needle) || (!prefs.hideNames && (p.username || '').toLocaleLowerCase().includes(needle)))
+    const rows = people.filter((p) => !needle || personName(p).toLocaleLowerCase().includes(needle) || (!prefs.hideNames && ((p.username || '').toLocaleLowerCase().includes(needle) || SEARCHED.some((c) => c.value(p).includes(needle)))))
     rows.sort((a, b) => {
       const x = column.value(a)
       const y = column.value(b)
-      return (x < y ? -1 : x > y ? 1 : a.id - b.id) * state.sort.dir
+      return (x < y ? -1 : x > y ? 1 : a.id - b.id) * state.sort.dir // with names hidden a private column still sorts: the order alone names nobody
     })
     thead.replaceChildren(
       el('tr', {}, COLUMNS.map((c) => {
@@ -337,7 +400,7 @@
     )
     tbody.replaceChildren(
       ...rows.map((p) =>
-        el('tr', { tabindex: 0, onclick: () => navigate({ type: 'user', id: p.id }), onkeydown: (e) => e.key === 'Enter' && navigate({ type: 'user', id: p.id }) }, COLUMNS.map((c) => el('td', { class: c.num ? 'num' : '', text: c.show(p) }))),
+        el('tr', { tabindex: 0, onclick: () => navigate({ type: 'user', id: p.id }), onkeydown: (e) => e.key === 'Enter' && navigate({ type: 'user', id: p.id }) }, COLUMNS.map((c) => el('td', { class: (c.num ? 'num' : '') + (c.wide ? ' wide' : ''), text: cell(c, p) }))),
       ),
     )
     tableCount.textContent = rows.length === people.length ? plural(people.length, 'person', 'people') : `${rows.length} of ${people.length}`
@@ -367,6 +430,7 @@
     canvasHost.style.visibility = onGraph ? 'visible' : 'hidden'
     hint.hidden = !onGraph
     tableHost.hidden = onGraph
+    document.body.classList.toggle('table-mode', !onGraph) // the table is wide: it takes the panel's place
 
     const people = neighborhood.nodes.filter((n) => n.kind === 'user').length
     const hidden = prefs.collapse && !state.expanded ? neighborhood.meta.hiddenCount : 0

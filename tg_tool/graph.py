@@ -16,13 +16,14 @@ What is observed and what is assigned are two layers that never mix:
     tg-tool graph chats [--candidates]             # the listed groups; the groups seen in the dialog list
     tg-tool graph links [--person WHO] [--min N]   # who shares groups with whom, and every assigned link
     tg-tool graph common WHO         # the groups shared with one person: one request, only when asked
+    tg-tool graph profiles [--limit 30]   # what each person says about themself: one request per person, in portions
     tg-tool graph link WHO WHO --kind "client of" --basis "…" --source "Team room, 2026-12-01"
     tg-tool graph unlink WHO WHO [--kind …]
     tg-tool graph stats              # counts and Telegram cooldowns; no names
     tg-tool graph page [--no-open]   # the graph as one page: a single file, opened in the browser (graph_page.py)
 
 WHO is a numeric id, an @username, or a name (unique among the people of the graph). Every command takes `--json`;
-`collect`, `common`, `link`, `unlink` and `page` take `--dry-run`. Only `collect` and `common` go to the network, through
+`collect`, `common`, `profiles`, `link`, `unlink` and `page` take `--dry-run`. Only `collect`, `common` and `profiles` go to the network, through
 the same request budget as `tg-tool account`.
 
 Which groups: `graph_chats: [Title, …]` in the settings (falls back to `work_chats`). Nothing is guessed — a group
@@ -32,6 +33,12 @@ that is not named is not read. `collect` remembers the titles of the groups it s
 Cost. The dialog list is one request per 100 dialogs and already carries every direct chat. A group is one request
 per 100 messages; each group keeps the range it has read, so the next run takes only what is new and then goes
 deeper. People's names come with the same answers — no request is spent on them.
+
+Profiles. `profiles` asks Telegram for the full profile of the people the owner has a direct chat with, the most
+recent conversations first, `--limit` people a run, and skips those already asked (`--again` asks anew). It keeps
+what the person published about themself and what the owner's own account knows of them: the description, the
+personal channel, the business address, hours and intro, the birthday, the phone number when it is visible, the
+contact flags, the number of groups shared with the owner. It is the most sensitive part of the graph files.
 
 State: `graph/graph.json` (observed) and `graph/links.json` (assigned) in the state folder, never in git: they hold
 the names of people who did not ask to be there.
@@ -59,7 +66,8 @@ PAGE = 100
 # --- storage ------------------------------------------------------------------
 
 def load_graph():
-    g = {"version": 1, "owner": None, "people": {}, "chats": {}, "dialogs": {}, "common": {}, "groups_seen": []}
+    g = {"version": 1, "owner": None, "people": {}, "chats": {}, "dialogs": {}, "common": {}, "profiles": {},
+         "groups_seen": []}
     try:
         g.update(json.loads(GRAPH.read_text(encoding="utf-8")))
     except (OSError, ValueError):
@@ -104,9 +112,13 @@ def remember_people(g, users):
         if int(uid) in SERVICE or u.get("deleted"):
             continue
         old = g["people"].get(str(uid), {})
-        g["people"][str(uid)] = {"name": u.get("name") or old.get("name") or "",
-                                 "username": u.get("username") or old.get("username"),
-                                 "bot": bool(u.get("bot", old.get("bot", False)))}
+        new = {"name": u.get("name") or old.get("name") or "",
+               "username": u.get("username") or old.get("username"),
+               "bot": bool(u.get("bot", old.get("bot", False)))}
+        facts = {**old.get("facts", {}), **{k: v for k, v in (u.get("facts") or {}).items() if v is not None}}
+        if facts:
+            new["facts"] = facts                    # what the same answer said about the account: no request spent
+        g["people"][str(uid)] = new
 
 
 def absorb_dialogs(g, rows, now=None):
@@ -303,10 +315,108 @@ def resolve(g, text):
 
 # --- the network: collect, common -----------------------------------------------
 
+def _status(s):
+    """When the person was online, as Telegram tells it: an exact time, or only how recently."""
+    if s is None:
+        return None
+    kind = type(s).__name__.replace("UserStatus", "").lower()       # online, offline, recently, lastweek, lastmonth, empty
+    at = getattr(s, "was_online", None) or (getattr(s, "expires", None) if kind == "online" else None)
+    return {"kind": kind, "at": int(at.timestamp()) if at else None}
+
+
+def _facts(u):
+    """What a User object says besides the name. A «min» user (seen only as an author in a group) carries the
+    flags unreliably, so nothing is taken from it."""
+    if getattr(u, "min", False):
+        return {}
+    flag = lambda name: bool(getattr(u, name, False))
+    return {"contact": flag("contact"), "mutual_contact": flag("mutual_contact"), "close_friend": flag("close_friend"),
+            "phone": getattr(u, "phone", None), "premium": flag("premium"), "verified": flag("verified"),
+            "scam": flag("scam"), "fake": flag("fake"), "has_photo": getattr(u, "photo", None) is not None,
+            "seen": _status(getattr(u, "status", None)),
+            "usernames": [x.username for x in (getattr(u, "usernames", None) or []) if getattr(x, "active", True)] or None}
+
+
 def _user(u):
     from telethon import utils
     return {"name": utils.get_display_name(u) or "", "username": getattr(u, "username", None),
-            "bot": bool(getattr(u, "bot", False)), "deleted": bool(getattr(u, "deleted", False))}
+            "bot": bool(getattr(u, "bot", False)), "deleted": bool(getattr(u, "deleted", False)), "facts": _facts(u)}
+
+
+def _profile(full, chats):
+    """A UserFull as plain data: what the person published and what the owner's account knows of them. Interface
+    switches (wallpaper, call settings, gift buttons) are left out — they say nothing about the person."""
+    text = lambda x: (getattr(x, "text", x) or None) if x is not None else None
+    out = {"about": full.about or None, "common_chats_count": full.common_chats_count,
+           "blocked": bool(getattr(full, "blocked", False)),
+           "private_forward_name": getattr(full, "private_forward_name", None),
+           "gifts": getattr(full, "stargifts_count", None), "note": text(getattr(full, "note", None))}
+    bd = getattr(full, "birthday", None)
+    if bd:
+        out["birthday"] = {"day": bd.day, "month": bd.month, "year": getattr(bd, "year", None)}
+    cid = getattr(full, "personal_channel_id", None)
+    if cid:
+        ch = next((c for c in chats if c.id == cid), None)
+        out["channel"] = {"id": cid, "title": getattr(ch, "title", None), "username": getattr(ch, "username", None),
+                          "subscribers": getattr(ch, "participants_count", None)}
+    loc, hours, intro = (getattr(full, k, None) for k in ("business_location", "business_work_hours", "business_intro"))
+    business = {"address": getattr(loc, "address", None) if loc else None,
+                "timezone": getattr(hours, "timezone_id", None) if hours else None,
+                "open": [[w.start_minute, w.end_minute] for w in hours.weekly_open] if hours else None,
+                "intro_title": getattr(intro, "title", None) if intro else None,
+                "intro": getattr(intro, "description", None) if intro else None}
+    if any(v for v in business.values()):
+        out["business"] = business
+    return {k: v for k, v in out.items() if v is not None and v is not False and v != ""}
+
+
+def profile_queue(g, limit, again=False):
+    """Who to ask next: people with a direct chat, the most recent conversation first, not asked yet."""
+    ids = [p for p in g["dialogs"] if not g["people"].get(p, {}).get("bot") and (again or p not in g["profiles"])]
+    ids.sort(key=lambda p: -(g["dialogs"][p].get("last") or 0))
+    return [int(p) for p in ids[:limit]] if limit else [int(p) for p in ids]
+
+
+async def profiles(args, g, queue):
+    from telethon import functions, types
+    from telethon.errors import RPCError
+    from tg_tool import account
+    from tg_tool.tg_safe import Budget, Stop
+    b = Budget(max_calls=args.max_calls, max_seconds=args.max_seconds)
+    result = {"asked": 0, "failed": [], "skipped": [], "stopped": None}
+    client = account.connect_client()
+    await client.connect()
+    try:
+        hashes = {uid: _access_hash(uid) for uid in queue}
+        if any(h is None for h in hashes.values()):      # not in the session's cache: the dialog list carries them
+            dlgs = await account.dialogs(client, b, datetime.now(timezone.utc) - timedelta(days=args.days),
+                                         lambda out: False)
+            for d in dlgs:
+                if d.is_user and hashes.get(d.entity.id, 0) is None:
+                    hashes[d.entity.id] = getattr(d.entity, "access_hash", None)
+        for uid in queue:
+            ah = hashes[uid]
+            if ah is None:                               # older than --days, or gone from the dialog list
+                g["profiles"][str(uid)] = {"error": "NotInDialogs", "asked_at": int(time.time())}
+                result["skipped"].append(uid)
+                continue
+            try:
+                r = await b.call(lambda: client(functions.users.GetFullUserRequest(types.InputUser(uid, ah))))
+            except Stop as e:
+                result["stopped"] = str(e)
+                break
+            except RPCError as e:                        # this one person cannot be asked; the rest can
+                g["profiles"][str(uid)] = {"error": type(e).__name__, "asked_at": int(time.time())}
+                result["failed"].append(uid)
+                continue
+            remember_people(g, {u.id: _user(u) for u in r.users if u.id == uid})
+            g["profiles"][str(uid)] = {**_profile(r.full_user, r.chats), "asked_at": int(time.time())}
+            result["asked"] += 1
+    finally:
+        await client.disconnect()
+        save_graph(g)                                    # what was asked is already paid for
+    result["requests"] = b.report()
+    return result
 
 
 def _message(m):
@@ -518,6 +628,31 @@ def cmd_common(args):
         [f"Groups shared with {label(d['person'])}: {len(d['chats'])}"] + [f"  {c['title']}" for c in d["chats"]]))
 
 
+def cmd_profiles(args):
+    g = load_graph()
+    need(g, args)
+    queue = profile_queue(g, args.limit, args.again)
+    left = len(profile_queue(g, 0, args.again)) - len(queue)
+    if cli.dry(args) or not queue:
+        result = {"asked": 0, "would_ask": len(queue), "failed": [], "skipped": [], "stopped": None, "requests": None}
+    else:
+        result = asyncio.run(profiles(args, g, queue))
+        left += len(queue) - result["asked"] - len(result["failed"])
+    result.update(left=left, known=len(g["profiles"]), dry_run=cli.dry(args))
+
+    def summary(d):
+        if d["dry_run"]:
+            return f"Would ask Telegram for {d['would_ask']} profiles, one request each; {d['left']} more after them"
+        out = [f"Profiles: {d['asked']} asked" + (f", {len(d['failed'])} refused" if d["failed"] else "")
+               + f" · {d['known']} known, {d['left']} left" + (f" · {d['requests']}" if d["requests"] else "")]
+        if d["skipped"]:
+            out.append(f"  {len(d['skipped'])} skipped: not in the dialog list of the last --days days")
+        if d["stopped"]:
+            out.append(f"  stopped: {d['stopped']}")
+        return "\n".join(out)
+    cli.emit(args, result, summary)
+
+
 def cmd_link(args, remove=False):
     g, links = load_graph(), load_links()
     need(g, args)
@@ -571,12 +706,15 @@ def cmd_stats(args):
 
 def build_parser():
     ap = argparse.ArgumentParser(prog=GRAPH_CMD, description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["collect", "people", "chats", "links", "common", "link", "unlink", "stats", "page"])
+    ap.add_argument("cmd", choices=["collect", "people", "chats", "links", "common", "profiles", "link", "unlink", "stats",
+                                       "page"])
     ap.add_argument("args", nargs="*", help="common: WHO; link and unlink: WHO WHO")
     ap.add_argument("--days", type=int, default=365, help="collect: how far back to read (default 365)")
     ap.add_argument("--pages", type=int, default=3, help="collect: pages of 100 messages per group in this run (default 3)")
-    ap.add_argument("--max-calls", type=int, default=120, help="collect, common: the request ceiling of the run")
-    ap.add_argument("--max-seconds", type=int, default=420, help="collect, common: the time ceiling of the run")
+    ap.add_argument("--max-calls", type=int, default=120, help="collect, common, profiles: the request ceiling of the run")
+    ap.add_argument("--max-seconds", type=int, default=420, help="collect, common, profiles: the time ceiling of the run")
+    ap.add_argument("--limit", type=int, default=30, help="profiles: how many people to ask in this run (default 30)")
+    ap.add_argument("--again", action="store_true", help="profiles: ask those already asked too")
     ap.add_argument("--chat", help="people: only those who wrote in this group")
     ap.add_argument("--min-chats", type=int, default=0, help="people: who wrote in at least N listed groups")
     ap.add_argument("--person", help="links: one person's shared groups and assigned links")
@@ -596,7 +734,7 @@ def build_parser():
 
 def main():
     args = build_parser().parse_intermixed_args()
-    if args.cmd in ("collect", "common"):
+    if args.cmd in ("collect", "common", "profiles"):
         try:
             import telethon  # noqa: F401
         except ImportError:
@@ -605,7 +743,7 @@ def main():
         from tg_tool import graph_page
         return graph_page.cmd_page(args)
     {"collect": cmd_collect, "people": cmd_people, "chats": cmd_chats, "links": cmd_links, "common": cmd_common,
-     "link": cmd_link, "unlink": lambda a: cmd_link(a, remove=True), "stats": cmd_stats}[args.cmd](args)
+     "profiles": cmd_profiles, "link": cmd_link, "unlink": lambda a: cmd_link(a, remove=True), "stats": cmd_stats}[args.cmd](args)
 
 
 if __name__ == "__main__":

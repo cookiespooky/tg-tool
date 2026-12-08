@@ -9,8 +9,8 @@ read-only: the page changes nothing in the graph.
     tg-tool graph page --no-open       # only write it (an assistant on a machine with no screen)
     tg-tool graph page --out FILE      # somewhere else
 
-The page holds what the graph files hold: names, dates and counts of people who did not ask to be there, and no
-message text. Keep it where the graph files are kept — out of git and off shared disks. Its «Hide names» switch
+The page holds what the graph files hold: names, dates and counts of people who did not ask to be there, their
+profiles when `graph profiles` asked for them, and no message text. Keep it where the graph files are kept — out of git and off shared disks. Its «Hide names» switch
 replaces every name and title with a number on screen; the file itself still contains them.
 """
 import json
@@ -45,7 +45,9 @@ def payload(g, links, listed=(), now=None):
             "id": int(pid), "name": p.get("name") or "", "username": p.get("username"), "bot": bool(p.get("bot")),
             "dialog": {"last": d.get("last"), "last_from_me": bool(d.get("last_from_me"))} if d else None,
             "common": {"chats": [c.get("title") or "" for c in common.get("chats", [])],
-                       "asked_at": common.get("asked_at")} if common else None})
+                       "asked_at": common.get("asked_at")} if common else None,
+            # Asked with `graph profiles`; None — not asked yet. `facts` came free with other answers.
+            "facts": p.get("facts") or None, "profile": g.get("profiles", {}).get(pid)})
     chats = [{"id": int(cid), "title": c.get("title") or "", "messages": c.get("messages", 0),
               "read_from": c.get("bottom_at"), "complete": bool(c.get("complete")), "read_at": c.get("read_at"),
               "listed": (c.get("title") or "").lower() in listed,

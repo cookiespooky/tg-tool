@@ -35,7 +35,7 @@
     const person = (id) => {
       let p = people.get(id)
       if (!p) {
-        p = { id, name: '', username: null, bot: false, dialog: null, common: null, chats: [], links: [] }
+        p = { id, name: '', username: null, bot: false, dialog: null, common: null, facts: null, profile: null, chats: [], links: [] }
         people.set(id, p)
       }
       return p
@@ -47,6 +47,8 @@
         bot: !!p.bot,
         dialog: p.dialog || null,
         common: p.common || null,
+        facts: p.facts || null,
+        profile: p.profile || null,
       })
     }
     for (const c of data.chats || []) {

@@ -8,7 +8,8 @@
 - Code, CLI output, and documentation are English. Keep names, chats, hosts, tokens, and personal paths out of the repository.
 - Private-data checks use this project's own `~/.config/tg-tool/private-words` and `name-vaults` files.
 - The graph reads only direct chats and the groups named in `graph_chats`: never a community, never a member list,
-  never a name lookup. It stores no message text. What Telegram returned (observed) and what the owner or an
+  never a name lookup. It stores no message text. `graph profiles` stores people's own profiles (description,
+  channel, business details, birthday, phone) — only on the owner's word, in portions, never all at once. What Telegram returned (observed) and what the owner or an
   assistant decided (assigned links) live in separate files and are never merged.
 - `graph page` writes one self-contained, read-only HTML file: no server, no build step, no request to any address
   (its Content-Security-Policy forbids them). Names and titles reach the page as data and are put on screen as text,

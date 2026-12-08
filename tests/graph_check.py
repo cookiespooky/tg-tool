@@ -146,6 +146,34 @@ graph.save_graph(g)
 stored = (tmp / "state" / "graph" / "graph.json").read_text(encoding="utf-8")
 check("the stored graph holds no message text", '"text"' not in stored and '"message"' not in stored)
 
+print("Profiles")
+from types import SimpleNamespace as NS
+gp = new_graph()
+gp["people"] = {"2": {"name": "A", "username": None, "bot": False}, "3": {"name": "B", "username": None, "bot": False},
+                "4": {"name": "Bot", "username": None, "bot": True}}
+gp["dialogs"] = {"2": {"last": 10}, "3": {"last": 30}, "4": {"last": 50}}
+gp.setdefault("profiles", {})
+check("the queue: people with a direct chat, the most recent first, no bots, the limit kept",
+      graph.profile_queue(gp, 0) == [3, 2] and graph.profile_queue(gp, 1) == [3])
+gp["profiles"]["3"] = {"asked_at": 1}
+check("someone already asked is not asked again unless told to",
+      graph.profile_queue(gp, 0) == [2] and graph.profile_queue(gp, 0, again=True) == [3, 2])
+full = NS(about="Bakes bread", common_chats_count=0, blocked=False, private_forward_name=None, stargifts_count=None,
+          note=None, birthday=NS(day=5, month=3, year=None), personal_channel_id=900,
+          business_location=NS(address="1 Example St"), business_intro=None,
+          business_work_hours=NS(timezone_id="Europe/Paris", weekly_open=[NS(start_minute=540, end_minute=1080)]))
+prof = graph._profile(full, [NS(id=900, title="Bread daily", username="bread_daily", participants_count=120)])
+check("a profile keeps what the person published: the description, the channel, the business, the birthday",
+      prof["about"] == "Bakes bread" and prof["channel"] == {"id": 900, "title": "Bread daily", "username": "bread_daily", "subscribers": 120}
+      and prof["business"]["address"] == "1 Example St" and prof["business"]["open"] == [[540, 1080]]
+      and prof["birthday"] == {"day": 5, "month": 3, "year": None})
+check("zero shared groups is an answer and stays; empty fields are not stored",
+      prof["common_chats_count"] == 0 and "note" not in prof and "blocked" not in prof)
+graph.remember_people(gp, {2: {"name": "A", "username": None, "bot": False, "facts": {"contact": True, "phone": None}}})
+graph.remember_people(gp, {2: {"name": "A", "username": None, "bot": False, "facts": {}}})
+check("account facts ride along with the names and survive an answer that carries none",
+      gp["people"]["2"]["facts"] == {"contact": True})
+
 print("Commands")
 env = {**os.environ, "PYTHONPATH": str(ROOT)}
 

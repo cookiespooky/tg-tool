@@ -8,6 +8,11 @@
   how often and when, read in small resumable portions, with no message text stored. Tables for the assistant
   (`people`, `chats`, `links`, `stats`), shared groups with one person on request (`common`), and links assigned by
   the owner or their assistant (`link`, `unlink`) kept apart from what Telegram returned.
+- Add `tg-tool graph profiles`: the full profile of the people the owner has a direct chat with, one request per
+  person, `--limit` people a run — the description, the personal channel, the business address, hours and intro, the
+  birthday, the visible phone number, the contact flags, the number of shared groups. `collect` now keeps the account
+  facts that come free with the dialog list. The page's table shows them all and its filter searches the profile text.
+- The page shows everyone by default; collapsing the less active is a switch. Node sizes scale with the zoom.
 - Add `tg-tool graph page`: the graph as one read-only HTML file that opens from the disk with no server, no build
   and no network — the named groups with the people between them, a view and a card for each group and person, a
   sortable table of people, observed links solid and assigned links dashed, dragging, Back, and a switch that hides

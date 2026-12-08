@@ -99,7 +99,9 @@ The graph keeps two layers apart:
 - **observed** — what Telegram returned: a direct chat and when it was last active; that a person *wrote* in a group,
   how many times, first and last. Telegram shows an ordinary member the history, not the member list, so «wrote in
   the chat» is the claim, never «is a member». `graph common WHO` adds the groups shared with one person: one
-  request, only when asked.
+  request, only when asked. `graph profiles` adds what each person of a direct chat published about themself —
+  the description, the personal channel, the business details, the birthday, a visible phone number — one request
+  per person, 30 people a run unless `--limit` says otherwise.
 - **assigned** — what the owner or their assistant decided by the owner's own principles:
   `graph link WHO WHO --kind "client of" --basis "…" --source "Team room, 2026-12-01" --by assistant`. The source
   is a pointer to a chat and a date, not a quote; `graph unlink` removes a link.

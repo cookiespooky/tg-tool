@@ -40,7 +40,8 @@ def person(count, first=T0, last=T0 + 50):
 
 
 G = {"version": 1, "owner": OWNER, "updated": T0 + 900, "groups_seen": [],
-     "people": {"2": {"name": "Anna Example", "username": "anna_ex", "bot": False},
+     "people": {"2": {"name": "Anna Example", "username": "anna_ex", "bot": False,
+                      "facts": {"contact": True, "phone": "10000000000", "seen": {"kind": "recently", "at": None}}},
                 "3": {"name": HOSTILE, "username": None, "bot": False},
                 "4": {"name": "Helper", "username": "helper_bot", "bot": True},
                 "5": {"name": "Boris Sample", "username": "boris_s", "bot": False},
@@ -54,6 +55,8 @@ G = {"version": 1, "owner": OWNER, "updated": T0 + 900, "groups_seen": [],
                "-20": {"title": "Second room", "messages": 12, "bottom_at": T0 + 5, "read_at": T0 + 900,
                        "people": {"2": person(2), "5": person(7)}},
                "-30": {"title": "Old room", "messages": 3, "people": {"5": person(1)}}},
+     "profiles": {"2": {"about": "Bakes <b>bread</b> to order", "common_chats_count": 2, "asked_at": T0 + 20,
+                        "channel": {"id": 900, "title": "Bread daily", "username": "bread_daily", "subscribers": 120}}},
      "common": {"2": {"chats": [{"id": 77, "title": "Team room"}, {"id": 78, "title": "School friends"}], "asked_at": T0 + 9}}}
 LINKS = [{"a": 6, "b": 2, "kind": "client of", "basis": "ordered a project", "source": "Team room, 2026-12-01", "by": "assistant", "at": T0},
          {"a": 2, "b": 6, "kind": "mentor of", "basis": None, "source": None, "by": "owner", "at": T0}]
@@ -66,6 +69,9 @@ check("everyone from a direct chat, a group or a link — and nobody else; the o
 check("a person carries the direct chat as collected and the shared groups by title",
       by_id[2]["dialog"] == {"last": T0 + 500, "last_from_me": True} and by_id[3]["dialog"] is None
       and by_id[2]["common"] == {"chats": ["Team room", "School friends"], "asked_at": T0 + 9} and by_id[4]["bot"] is True)
+check("a profile that was asked comes over as stored, with the facts that cost nothing; the rest say «not asked»",
+      by_id[2]["profile"]["channel"]["title"] == "Bread daily" and by_id[2]["facts"]["contact"] is True
+      and by_id[3]["profile"] is None and by_id[3]["facts"] is None)
 chats = {c["id"]: c for c in data["chats"]}
 check("a group carries who wrote, how often and when, and whether it is still named",
       sorted(chats[-10]["people"]) == [[2, 9, T0, T0 + 50], [3, 5, T0, T0 + 50], [4, 20, T0, T0 + 50]]
@@ -73,7 +79,8 @@ check("a group carries who wrote, how often and when, and whether it is still na
 check("assigned links come over whole, apart from the observed", len(data["links"]) == 2
       and data["links"][0] == {"a": 6, "b": 2, "kind": "client of", "basis": "ordered a project",
                                "source": "Team room, 2026-12-01", "by": "assistant", "at": T0})
-check("no field of the page can hold message text", set(by_id[2]) == {"id", "name", "username", "bot", "dialog", "common"}
+check("no field of the page can hold message text: a person is their own profile and nothing they wrote in a chat",
+      set(by_id[2]) == {"id", "name", "username", "bot", "dialog", "common", "facts", "profile"}
       and set(chats[-10]) == {"id", "title", "messages", "read_from", "complete", "read_at", "listed", "people"})
 
 print("One file, nothing from outside")
