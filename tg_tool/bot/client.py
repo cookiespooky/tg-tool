@@ -544,8 +544,10 @@ def answer(a):
         item["_name"] = n
         items.append(item)
     n, failed = answer_items(items, dry_run=cli.dry(a))
+    # A scheduler runs this every minute: without --json or --dry-run, say something only when something happened.
+    quiet = not n and not failed and not cli.dry(a)
     cli.emit(a, {"answered": n, "failed": failed, "dry_run": cli.dry(a)},
-             f"Bot: commands {'would be answered' if cli.dry(a) else 'answered'} — {n}")
+             None if quiet else f"Bot: commands {'would be answered' if cli.dry(a) else 'answered'} — {n}")
 
 
 def status(a):
