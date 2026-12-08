@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<!-- Everything the page needs is inside this file. The policy makes that a rule the browser enforces: no request
+     to any address, whatever a name or a title in the data contains. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Circle — tg-tool graph</title>
+<style>
+{{style}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="application/json" id="graph-data">{{data}}</script>
+{{scripts}}
+</body>
+</html>

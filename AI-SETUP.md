@@ -13,6 +13,10 @@ the history of the groups the owner names — no community, no member list, and 
 3. Read the tables with `--json`: `graph people`, `graph chats`, `graph links`. They are facts about who wrote
    where; a shared group is not an acquaintance, and silence in a group is not absence.
 
+4. `tg-tool graph page` shows the owner the result: one file in the state folder, opened in their browser, read-only,
+   with nothing loaded from the internet. On a machine with no screen run it with `--no-open` and tell the owner
+   where the file is. It holds the same names as the graph files — never commit it, send it or put it on a server.
+
 Assigning links by the owner's principles is your work, not the tool's:
 
 - Ask the owner which kinds of links matter and what counts as a basis; keep that as a short file in the storage

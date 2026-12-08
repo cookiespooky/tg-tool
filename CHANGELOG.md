@@ -6,6 +6,10 @@
   how often and when, read in small resumable portions, with no message text stored. Tables for the assistant
   (`people`, `chats`, `links`, `stats`), shared groups with one person on request (`common`), and links assigned by
   the owner or their assistant (`link`, `unlink`) kept apart from what Telegram returned.
+- Add `tg-tool graph page`: the graph as one read-only HTML file that opens from the disk with no server, no build
+  and no network — the named groups with the people between them, a view and a card for each group and person, a
+  sortable table of people, observed links solid and assigned links dashed, dragging, Back, and a switch that hides
+  every name. Sigma, Graphology and d3-force are included as published builds with their licenses.
 
 ## 0.1.0
 

@@ -19,7 +19,8 @@ setup(
         "Operating System :: OS Independent",
     ],
     packages=find_packages(include=["tg_tool", "tg_tool.*"]),
-    package_data={"tg_tool.bot": ["strings.json"]},
+    package_data={"tg_tool.bot": ["strings.json"],
+                  "tg_tool": ["page/*.html", "page/*.css", "page/*.js", "page/vendor/*"]},
     include_package_data=True,
     python_requires=">=3.10",
     # The intake bot and its client use the standard library only; a server needs nothing else.

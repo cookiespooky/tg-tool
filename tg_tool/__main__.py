@@ -8,7 +8,7 @@ USAGE = """usage: tg-tool {account|bot|bot-server|graph} ...
   bot          the intake bot's items: pull, seen, status, say, send, answer, keys
   account      new messages of the personal account, read-only: login, seen, files
   bot-server   run the intake bot itself (settings are environment variables)
-  graph        the owner's circle from direct chats and named groups: collect, people, chats, links, link, stats
+  graph        the owner's circle from direct chats and named groups: collect, people, chats, links, link, stats, page
 
 `tg-tool <area> --help` lists an area's commands. `bot`, `account` and `graph` run in a storage folder — one with
 tg-tool.yaml in it or above it, or named by TG_TOOL_ROOT. Setup: README.md and AI-SETUP.md."""

@@ -19,9 +19,10 @@ What is observed and what is assigned are two layers that never mix:
     tg-tool graph link WHO WHO --kind "client of" --basis "…" --source "Team room, 2026-12-01"
     tg-tool graph unlink WHO WHO [--kind …]
     tg-tool graph stats              # counts and Telegram cooldowns; no names
+    tg-tool graph page [--no-open]   # the graph as one page: a single file, opened in the browser (graph_page.py)
 
 WHO is a numeric id, an @username, or a name (unique among the people of the graph). Every command takes `--json`;
-`collect`, `common`, `link` and `unlink` take `--dry-run`. Only `collect` and `common` go to the network, through
+`collect`, `common`, `link`, `unlink` and `page` take `--dry-run`. Only `collect` and `common` go to the network, through
 the same request budget as `tg-tool account`.
 
 Which groups: `graph_chats: [Title, …]` in the settings (falls back to `work_chats`). Nothing is guessed — a group
@@ -570,7 +571,7 @@ def cmd_stats(args):
 
 def build_parser():
     ap = argparse.ArgumentParser(prog=GRAPH_CMD, description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["collect", "people", "chats", "links", "common", "link", "unlink", "stats"])
+    ap.add_argument("cmd", choices=["collect", "people", "chats", "links", "common", "link", "unlink", "stats", "page"])
     ap.add_argument("args", nargs="*", help="common: WHO; link and unlink: WHO WHO")
     ap.add_argument("--days", type=int, default=365, help="collect: how far back to read (default 365)")
     ap.add_argument("--pages", type=int, default=3, help="collect: pages of 100 messages per group in this run (default 3)")
@@ -587,6 +588,8 @@ def build_parser():
     ap.add_argument("--basis", help="link: why, in a few words — not a quote of a message")
     ap.add_argument("--source", help='link: where it comes from — a chat and a date, for example "Team room, 2026-12-01"')
     ap.add_argument("--by", help="link: who assigns it (default: owner; an assistant passes its own name)")
+    ap.add_argument("--out", help="page: where to write the file (default: graph/page.html in the state folder)")
+    ap.add_argument("--no-open", action="store_true", help="page: write the file and do not open the browser")
     cli.add_common(ap, writes=True)
     return ap
 
@@ -598,6 +601,9 @@ def main():
             import telethon  # noqa: F401
         except ImportError:
             cli.fail("reading the account needs the telethon package", hint="pip install 'tg-tool[account]'", args=args)
+    if args.cmd == "page":
+        from tg_tool import graph_page
+        return graph_page.cmd_page(args)
     {"collect": cmd_collect, "people": cmd_people, "chats": cmd_chats, "links": cmd_links, "common": cmd_common,
      "link": cmd_link, "unlink": lambda a: cmd_link(a, remove=True), "stats": cmd_stats}[args.cmd](args)
 

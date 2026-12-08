@@ -10,4 +10,8 @@
 - The graph reads only direct chats and the groups named in `graph_chats`: never a community, never a member list,
   never a name lookup. It stores no message text. What Telegram returned (observed) and what the owner or an
   assistant decided (assigned links) live in separate files and are never merged.
+- `graph page` writes one self-contained, read-only HTML file: no server, no build step, no request to any address
+  (its Content-Security-Policy forbids them). Names and titles reach the page as data and are put on screen as text,
+  never as markup. The libraries in `tg_tool/page/vendor/` are published builds, unmodified, pinned by the hashes
+  in `LICENSES.md`; the page's own code is plain JavaScript, and `views.js` must keep running under Node for the check.
 - Do not add chat search.

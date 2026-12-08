@@ -104,6 +104,20 @@ The graph keeps two layers apart:
   `graph link WHO WHO --kind "client of" --basis "…" --source "Team room, 2026-12-01" --by assistant`. The source
   is a pointer to a chat and a date, not a quote; `graph unlink` removes a link.
 
+`tg-tool graph page` writes the graph as one HTML file into the state folder (`graph/page.html`) and opens it in
+the browser; `--no-open` only writes it, `--out FILE` puts it elsewhere. The file carries its data, its code and its
+drawing libraries, so it opens from the disk with no server and no build step, and its Content-Security-Policy
+forbids every request — nothing is loaded from the internet. The page is read-only:
+
+- the start view has no node for the owner: the named groups are the anchors and each person rests between the
+  groups they wrote in; people known only from a direct chat are one collapsed node that opens into their own view;
+- solid lines are observed (wrote in the group), dashed lines are assigned links, with their kind shown on hover;
+- a click opens a group or a person with a card beside the graph — groups, counts, dates, assigned links with their
+  basis and source; nodes can be dragged, `Back` and `Esc` return;
+- the `People` tab is the same people as a sortable table;
+- `Hide names` replaces every name and title with a number on screen, for showing the page to someone else. The
+  file itself still holds the names: treat it like the graph files.
+
 `graph people`, `graph chats`, `graph links` and `graph stats` are tables read offline, with `--json` for the
 assistant. No message text is stored anywhere: an assistant that needs the words reads the chat with
 `tg-tool account --chat … --back N` and records only its conclusion. The files (`graph/graph.json`,
@@ -157,4 +171,5 @@ bot-server --help` describes them.
 
 Run `./check` on macOS/Linux or `python check.py` on Windows for offline checks. Optional private-data lists live in
 `~/.config/tg-tool/private-words` (regular expressions) and `~/.config/tg-tool/name-vaults` (one vault path per line);
-they are deliberately separate from Autoposter's lists. The project is MIT licensed.
+they are deliberately separate from Autoposter's lists. The project is MIT licensed; the libraries the graph page is drawn with (Sigma, Graphology, d3-force — MIT and ISC)
+are in `tg_tool/page/vendor/` with their licenses.
