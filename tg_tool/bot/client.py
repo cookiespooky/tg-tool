@@ -67,7 +67,7 @@ ANSWERED = STATE / "bot_answered.json"
 PENDING = STATE / "bot" / "pending"        # pull --json: decrypted items until `bot seen`
 BOT_FILES = STATE / "bot" / "files"        # their files; kept after `seen`, the model moves what it keeps
 LAST_PULL = STATE / "bot" / "last_pull.json"
-WORK = {str(c).strip().lower() for c in (cfg.get("work_chats") or [])}
+WORK = {str(c).strip().lower() for c in (cfg.get("work_chats") or [])}   # read by Life OS's older note writer; commands name their own chats
 SEND = {str(c).strip().lower() for c in (cfg.get("bot_send_chats") or [])}   # where `bot send` may write; empty — nowhere
 SENT = STATE / "bot_sent.jsonl"                                              # the log of what was sent: time, chat, text
 SEND_MAX = 50_000_000                                                        # Bot API takes no larger document
@@ -84,8 +84,13 @@ def local_dir():
     if test_dir:
         return Path(test_dir).parent
     if not cfg.get("bot_host") and cfg.get("bot_dir"):
-        return Path(os.path.expanduser(str(cfg["bot_dir"])))
+        return path("bot_dir")                    # a relative path counts from the storage root, not from cwd
     return None
+
+
+def plaintext():
+    """Whether the bot stores items unencrypted (a local bot only): then no key is needed to read them."""
+    return str(cfg.get("bot_encryption", "required")).lower() in {"none", "off", "plaintext"}
 
 
 # --- keys ------------------------------------------------------------------
@@ -109,7 +114,7 @@ def keys(quiet=False):
 
 
 def decrypt(data):
-    if str(cfg.get("bot_encryption", "required")).lower() in {"none", "off", "plaintext"}:
+    if plaintext():
         return data
     r = subprocess.run(["openssl", "cms", "-decrypt", "-binary", "-inform", "DER", "-inkey", str(KEY),
                         "-recip", str(CRT)], input=data, capture_output=True)
@@ -320,7 +325,7 @@ def store(item, blobs):
 
 
 def pull_json(a):
-    if str(cfg.get("bot_encryption", "required")).lower() not in {"none", "off", "plaintext"} and not KEY.is_file():
+    if not plaintext() and not KEY.is_file():
         cli.fail(f"no private key {KEY}: the bot's items cannot be read without it",
                  hint="tg-tool bot keys creates a pair; the bot must then be deployed with that certificate", args=a)
     try:
@@ -347,7 +352,7 @@ def pull_json(a):
                 failed.append({"id": item["_name"][: -len(".json.cms")], "error": str(e)})
         fresh_items = kept
         remove(done)                                     # from the server only what is safely in STATE
-        if a.answer and WORK:
+        if a.answer:                                     # each command names its own chats
             answered, _ = answer_items(fresh_items)
     new_ids = {i["_name"] for i in fresh_items}
     items = ([] if dry else [i for i in load_pending() if i["_name"] not in new_ids]) + fresh_items
@@ -524,7 +529,7 @@ def answer_items(items, dry_run=False):
 
 def answer(a):
     """Commands only: metadata from the server, answers into outbox; nothing on the server is deleted."""
-    if str(cfg.get("bot_encryption", "required")).lower() not in {"none", "off", "plaintext"} and not KEY.is_file():
+    if not plaintext() and not KEY.is_file():
         die(f"no private key {KEY}: the bot's items cannot be read without it")
     if not command_specs():
         cli.emit(a, {"answered": 0, "failed": [], "dry_run": cli.dry(a)}, "Bot: no commands configured.")
@@ -578,11 +583,15 @@ def attachments(paths):
     return out
 
 
-def show_files(files, text):
-    for p, size in files:
-        print(f"  📎 {p.name} · {size / 1024:.0f} KB" if size < 1_000_000 else f"  📎 {p.name} · {size / 1e6:.1f} MB")
+def preview(name, chat_id, text, files):
+    """What would go to the group, in full: the owner says yes to these words and files, not to a character count."""
+    lines = [f"→ «{name}» ({chat_id}), {len(text)} characters" + (f", files {len(files)}" if files else "") + ":"]
+    lines += ["  " + ln for ln in text.splitlines()]
+    lines += [f"  📎 {p.name} · {size / 1024:.0f} KB" if size < 1_000_000 else f"  📎 {p.name} · {size / 1e6:.1f} MB"
+              for p, size in files]
     if files and text and len(text) > CAPTION_MAX:
-        print(f"  (the text is longer than {CAPTION_MAX} characters — it goes as a message of its own before the files)")
+        lines.append(f"  (the text is longer than {CAPTION_MAX} characters — it goes as a message of its own before the files)")
+    return "\n".join(lines)
 
 
 def put_files(stamp, files):
@@ -651,8 +660,8 @@ def send(chat, text, a, paths=()):
     data = {"chat": name, "chat_id": ids[0], "text": text, "files": [p.name for p, _ in files],
             "approved": approved, "sent": approved and not dry, "dry_run": dry}
     if not approved or dry:
-        cli.emit(a, data, f"→ «{name}» ({ids[0]}), {len(text)} characters; nothing sent" +
-                 (" (dry run)" if dry else ": add --yes after the owner's yes"))
+        cli.emit(a, data, preview(name, ids[0], text, files) + "\nNothing sent" +
+                 (" (dry run)." if dry else ": add --yes after the owner's yes."))
         return
     stamp = int(time.time() * 1000)
     job = {"chat": int(ids[0]), "text": text}

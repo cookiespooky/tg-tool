@@ -19,7 +19,11 @@ Ask whether it will run locally or on a server. Create a bot with BotFather; the
   storage, first run `lifeos bot strings /private/storage/strings.json`; otherwise copy and translate
   `tg_tool/bot/strings.json`, preserving its keys and `{fields}`.
 
-Pair once with `/pair <code>`. Add the bot only to groups the owner belongs to. Do not configure any forwarding by default.
+Pair once: a bot started without an owner prints `/pair <code>` to its log (the terminal locally; on a server
+`journalctl -u <name>`, and the deployment example shows it). The owner sends that line to the bot themself — do not
+copy the code into chat. Warn the owner: the code lies in that log until it is used, and whoever sends it first
+becomes the owner, so pair right after the first start. `PAIR=new` for one start unpairs and issues another code.
+Add the bot only to groups the owner belongs to. Do not configure any forwarding by default.
 
 ## 3. Configure commands
 

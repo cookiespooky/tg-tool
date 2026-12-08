@@ -396,7 +396,7 @@ def write_notes(items, blobs, decrypt, text_of, read_front, batch_gap, dry=False
 
 def pull_notes(a, bp):
     """Plain `tg-tool bot pull` with `bot_notes`: take the items, write notes, delete from the server what is written."""
-    if not bp.KEY.is_file():
+    if not bp.plaintext() and not bp.KEY.is_file():
         cli.fail(f"no private key {bp.KEY}: the bot's items cannot be read without it",
                  hint="tg-tool bot keys creates a pair; the bot must then be deployed with that certificate", args=a)
     folder = path("bot_notes", "templates")
@@ -418,7 +418,7 @@ def pull_notes(a, bp):
         except (RuntimeError, ValueError) as e:
             failed.append({"id": n[: -len(".json.cms")], "error": str(e)})
     dry = cli.dry(a)
-    if items and bp.WORK and not dry:
+    if items and not dry:
         bp.answer_items(items)                         # a command not answered on schedule is answered before its note
     try:
         made, seen, done = write_notes(items, blobs, bp.decrypt, bp.text_of, bp.read_front, bp.BATCH_GAP, dry=dry)

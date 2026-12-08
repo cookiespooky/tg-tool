@@ -432,6 +432,32 @@ def main():
     ok(not any(w in f.read_text(encoding="utf-8") for f in vault3.rglob("*.md") for w in russian),
        "no word of the code's own: the notes carry only the templates' words and the messages")
 
+    print("Pairing by the code in the log")
+    fresh = tmp / "fresh-server"
+    fresh.mkdir()
+    fenv = {**benv, "DIR": str(fresh)}
+    start = [sys.executable, "-m", "tg_tool", "bot-server"]
+    r = subprocess.run(start, env=fenv, capture_output=True, text=True, timeout=120, encoding='utf-8')
+    code = re.search(r"^    /pair ([0-9a-f]{12})$", r.stdout, re.M)
+    st = json.loads((fresh / "state.json").read_text(encoding="utf-8"))
+    ok(r.returncode == 0 and code and st["owner"] is None
+       and st["pair"] == hashlib.sha256(code.group(1).encode()).hexdigest(),
+       "a bot started without an owner issues a code: the code in its log, only the hash in the state")
+    ok("WARNING" in r.stdout and "stays in this log" in r.stdout and "until it is used" in r.stdout,
+       "next to the code: a warning that it stays in the log until it is used")
+    r = subprocess.run(start, env=fenv, capture_output=True, text=True, timeout=120, encoding='utf-8')
+    ok(json.loads((fresh / "state.json").read_text(encoding="utf-8"))["pair"] == st["pair"] and "/pair " not in r.stdout
+       and "still valid" in r.stdout, "a restart keeps the issued code and does not print it again")
+    UPDATES.append({"update_id": 5000, "message": msg(4242, 90, f"/pair {code.group(1)}")})
+    r = subprocess.run(start, env=fenv, capture_output=True, text=True, timeout=120, encoding='utf-8')
+    st = json.loads((fresh / "state.json").read_text(encoding="utf-8"))
+    ok(st["owner"] == 4242 and st["pair"] is None, "whoever sends the code becomes the owner; the code is spent")
+    r = subprocess.run(start, env={**fenv, "PAIR": "new"}, capture_output=True, text=True, timeout=120, encoding='utf-8')
+    st = json.loads((fresh / "state.json").read_text(encoding="utf-8"))
+    again = re.search(r"^    /pair ([0-9a-f]{12})$", r.stdout, re.M)
+    ok(st["owner"] is None and again and again.group(1) != code.group(1) and "WARNING" in r.stdout,
+       "PAIR=new unpairs the owner and issues another code")
+
     httpd.shutdown()
     print(f"\nchecks: {COUNT[0]}, failed: {len(FAILS)} · work folder {tmp}")
     sys.exit(1 if FAILS else 0)

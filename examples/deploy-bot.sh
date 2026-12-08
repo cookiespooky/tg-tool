@@ -45,8 +45,12 @@ python3 -m venv "/opt/$NAME/venv"
 "/opt/$NAME/venv/bin/pip" install --disable-pip-version-check "/opt/$NAME/src"
 chown root:"$RUSER" "/etc/$NAME/owner.crt" && chmod 640 "/etc/$NAME/owner.crt"
 systemctl daemon-reload
-systemctl enable --now "$NAME"
+systemctl enable "$NAME"
+systemctl restart "$NAME"          # enable --now would leave a running service on the old code
+sleep 3
 systemctl is-active "$NAME"
 REMOTE
 
-echo "Deployed. Pair once with /pair <one-time-code>; generate and hash that code locally."
+"${SSH[@]}" "journalctl -u $NAME -n 20 --no-pager -o cat | grep -A2 -- '/pair ' || true"
+echo "Deployed. If the bot has no owner yet, send it the /pair line above now: the code stays in the server's"
+echo "journal until it is used, and whoever sends it first becomes the owner."

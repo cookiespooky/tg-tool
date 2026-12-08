@@ -64,6 +64,9 @@ current chat; they stay silent where no command is allowed. A configured `help` 
 Every message gets one attempt: a failed or timed-out program is logged once and is not retried on the next schedule.
 
 The bundled server keeps the existing encrypted `.json.cms`/`.bin.cms` inbox format. Plaintext mode (`ALLOW_PLAINTEXT=1`, `bot_encryption: none`) is for local use only.
+A bot started without an owner prints a one-time `/pair <code>` line to its log; whoever sends it to the bot first
+becomes the owner. The code stays in that log (on a server, the systemd journal) until it is used, so pair right
+after the first start. Start once with `PAIR=new` to unpair and issue another code.
 Server deployment examples are `examples/deploy-bot.sh` and `schedulers/tg-tool-bot.service`; the deployment needs
 the public owner certificate and a `STRINGS` JSON file, never the private key. Command schedulers are included for
 macOS and Windows.

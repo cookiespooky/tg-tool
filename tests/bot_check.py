@@ -96,4 +96,49 @@ replaced = subprocess.run(run, env=custom, text=True, capture_output=True)
 assert json.loads(replaced.stdout)["answered"] == 1, replaced.stdout
 assert [json.loads(p.read_text(encoding="utf-8"))["text"] for p in custom_bot.joinpath("outbox").glob("*.json")] == ["Custom help"]
 
+# The shipped example storage: a local plaintext bot with note templates, addressed from another folder.
+import shutil  # noqa: E402
+storage = tmp / "storage"
+shutil.copytree(ROOT / "examples", storage)
+example_bot = storage / ".tg-tool" / "bot"
+(example_bot / "inbox").mkdir(parents=True)
+(example_bot / "state.json").write_text(json.dumps({"owner": 1, "chats": {"-100": "Example team"}}), encoding="utf-8")
+settings = storage / "tg-tool.yaml"
+settings.write_text(settings.read_text(encoding="utf-8").replace("bot_send_chats: []", "bot_send_chats: [Example team]"),
+                    encoding="utf-8")
+elsewhere = tmp / "elsewhere"
+elsewhere.mkdir()
+example = {k: v for k, v in env.items() if k != "TG_TOOL_CONFIG_JSON"}
+example.update(TG_TOOL_ROOT=str(storage), TG_TOOL_CONF=str(tmp / "no-keys"))
+
+
+def tool(*args):
+    return subprocess.run([sys.executable, "-m", "tg_tool", "bot", *args], env=example, cwd=elsewhere,
+                          text=True, capture_output=True, encoding="utf-8")
+
+
+status = tool("status", "--json")
+assert status.returncode == 0 and json.loads(status.stdout)["owner"] == "paired", (status.stdout, status.stderr)
+
+# The preview shows the words and the files the owner is asked to approve; nothing is sent without --yes.
+attachment = tmp / "contract.pdf"
+attachment.write_bytes(b"invented")
+shown = tool("send", "Example team", "First line\nsecond line", "--file", str(attachment))
+assert shown.returncode == 0, shown.stderr
+assert "  First line\n  second line" in shown.stdout and "contract.pdf" in shown.stdout, shown.stdout
+assert "Nothing sent" in shown.stdout and not list(example_bot.glob("outbox/*")), shown.stdout
+
+# A command taken by a pull is answered by that pull: with templates, and with --json --answer, no work_chats needed.
+(example_bot / "inbox" / "20260101T000030_30.json.cms").write_text(
+    json.dumps(item(30, "Example team", "/hello")), encoding="utf-8")
+plain = tool("pull")
+assert plain.returncode == 0 and "1 notes" in plain.stdout, (plain.stdout, plain.stderr)
+assert not list((example_bot / "inbox").glob("*")), "the item written as a note is deleted from the inbox"
+replies = [json.loads(p.read_text(encoding="utf-8"))["text"] for p in (example_bot / "outbox").glob("*.json")]
+assert replies == ["Hello!"], replies
+(example_bot / "inbox" / "20260101T000031_31.json.cms").write_text(
+    json.dumps(item(31, "Example team", "/hi")), encoding="utf-8")
+taken = tool("pull", "--json", "--answer")
+assert taken.returncode == 0 and json.loads(taken.stdout)["answered"] == 1, (taken.stdout, taken.stderr)
+
 print("Bot check passed")

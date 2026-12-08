@@ -30,8 +30,11 @@ What it does and does not do:
 - The words it writes to people come from `strings.json` next to it — the vault's language, put there by the deploy
   (`the configured strings file`); without the file, the package's English dictionary.
 
-Pairing the owner: the deploy puts the hash of a one-time code into the state; whoever first sends the bot
-`/pair <code>` becomes the owner, and the code is spent.
+Pairing the owner: the Bot API does not say who created a bot, so a bot started without an owner issues a one-time
+code, keeps its hash in the state and prints the code to its log (the terminal; on a server the systemd journal).
+Whoever first sends the bot `/pair <code>` becomes the owner, and the code is spent. Until then the code lies in that
+log, and anyone who can read the log can pair first — the bot says so next to the code. A restart keeps the code that
+was issued; `PAIR=new` for one start unpairs the owner and issues another.
 
 Settings are environment variables (on the server `/etc/tg-tool-bot/env`, read by systemd):
 
@@ -40,6 +43,7 @@ Settings are environment variables (on the server `/etc/tg-tool-bot/env`, read b
     CERT=…         the owner's certificate that encrypts everything received (default /etc/tg-tool-bot/owner.crt)
     API=…          the Bot API address (default https://api.telegram.org; another one only in the check)
     STRINGS=…      the dictionary of the words to people (default strings.json next to the bot)
+    PAIR=new       for one start: unpair the owner and issue a new pairing code
 """
 import hashlib
 import hmac
@@ -285,6 +289,18 @@ def waiting():
     return len([f for f in INBOX.iterdir() if f.name.endswith(".json.cms")])
 
 
+def issue_pair(st):
+    """A new one-time pairing code: its hash into the state, the code itself into the log — the only place it is
+    shown, so the owner is whoever can read the log of the bot they started."""
+    code = secrets.token_hex(6)
+    st["owner"], st["pair"] = None, hashlib.sha256(code.encode()).hexdigest()
+    save_state(st)
+    log("not paired. Open the bot in Telegram and send it:")
+    log(f"    /pair {code}")
+    log("WARNING: this code stays in this log (on a server: the systemd journal) until it is used, and whoever sends "
+        "it first becomes the owner. Pair now; the first use spends the code.")
+
+
 def on_private(st, update_id, m):
     uid, text = m.get("from", {}).get("id"), (m.get("text") or "").strip()
     if st["owner"] is None:
@@ -292,7 +308,7 @@ def on_private(st, update_id, m):
         if st["pair"] and code and hashlib.sha256(code.encode()).hexdigest() == st["pair"]:
             st["owner"], st["pair"] = uid, None
             quiet("sendMessage", chat_id=uid, text=say("bot.paired"))
-            log("owner paired")
+            log("owner paired; the pairing code in the log is spent")
         return                                           # strangers and no code — silence
     if uid != st["owner"]:
         return
@@ -497,6 +513,11 @@ def main():
     OUTBOX.mkdir(parents=True, exist_ok=True)
     st = load_state()
     log(f"started · owner {'paired' if st['owner'] else 'not paired'} · groups {len(st['chats'])}")
+    if os.environ.get("PAIR") == "new" or (st["owner"] is None and not st["pair"]):
+        issue_pair(st)
+    elif st["owner"] is None:
+        log("not paired: the code issued earlier is still valid and lies in the earlier log lines, readable by "
+            "whoever can read this log; start once with PAIR=new for another")
     once, pause = os.environ.get("ONCE") == "1", 1
     while True:
         try:
