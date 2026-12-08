@@ -51,6 +51,7 @@ import json
 import os
 import re
 import secrets
+import ssl
 import subprocess
 import sys
 import time
@@ -533,6 +534,10 @@ def main():
             continue
         except OSError as e:
             log(f"network: {type(e).__name__}")
+            if isinstance(getattr(e, "reason", e), ssl.SSLCertVerificationError) and pause == 1:
+                log("this Python cannot verify Telegram's certificate: it has no root certificates. On macOS with "
+                    "Python from python.org run «Install Certificates.command» from its folder in Applications; "
+                    "anywhere — set SSL_CERT_FILE to a CA bundle (for example the one `python -m certifi` prints)")
             time.sleep(min(pause, 60))
             pause *= 2
             continue

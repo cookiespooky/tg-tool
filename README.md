@@ -69,6 +69,10 @@ current chat; they stay silent where no command is allowed. A configured `help` 
 Every message gets one attempt: a failed or timed-out program is logged once and is not retried on the next schedule.
 
 The bundled server keeps the existing encrypted `.json.cms`/`.bin.cms` inbox format. Plaintext mode (`ALLOW_PLAINTEXT=1`, `bot_encryption: none`) is for local use only.
+If the bot's log repeats `network: URLError` with a note about certificates, this Python has no root certificates:
+on macOS with Python from python.org run `Install Certificates.command` from its folder in Applications, or set
+`SSL_CERT_FILE` to a CA bundle.
+
 A bot started without an owner prints a one-time `/pair <code>` line to its log; whoever sends it to the bot first
 becomes the owner. The code stays in that log (on a server, the systemd journal) until it is used, so pair right
 after the first start. Start once with `PAIR=new` to unpair and issue another code.
